@@ -234,7 +234,7 @@ async function shelfNC(k){
   const msg=$("#nc-msg");const say=t=>{if(msg)msg.innerHTML=t};
   say("Controllo le cartelle…");
   const ok=await mdirEnsure(say);if(!ok)return;
-  try{DIRMAP=null;DIRBASE=null;await buildMap()}catch(e){MDIR_OK=false;say(`Non riesco a leggere la cartella (l'hard disk è collegato?). <button class="sec" data-ncpick="${esc(k)}">Scegli la cartella</button>`);return}
+  try{DIRMAP=null;DIRBASE=null;say("Leggo le cartelle…");await buildMap(say)}catch(e){MDIR_OK=false;say(`Non riesco a leggere la cartella (l'hard disk è collegato?). <button class="sec" data-ncpick="${esc(k)}">Scegli la cartella</button>`);return}
   openShelf(k,true);
 }
 
@@ -480,15 +480,17 @@ function linksFrom(site,canz){
 /* ---------- ascolto dei CD copiati (solo computer, Chrome/Edge) ---------- */
 let MDIR=null,MDIR_OK=false,DIRMAP=null;const AUD=new Audio();let QUEUE=[],QI=-1;
 const PCSS=document.createElement("style");PCSS.textContent=`.listen{margin:10px 0 4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.listen button,.tplay{font:inherit;font-weight:600;border:0;border-radius:999px;background:var(--cobalt);color:#fff;cursor:pointer}.listen button{padding:8px 16px}.listen button.sec{background:var(--cobalt-soft);color:var(--cobalt)}.listen small{color:var(--muted)}.tplay{width:30px;height:30px;padding:0;flex:none;margin-left:6px;font-size:13px}.tplay.on{background:var(--ochre)}#player{position:fixed;left:0;right:0;bottom:0;z-index:99;background:var(--card);border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 -4px 16px rgba(0,0,0,.12)}#player b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#player button{font:inherit;border:0;background:var(--cobalt-soft);color:var(--cobalt);border-radius:8px;padding:6px 10px;cursor:pointer}#player audio{max-width:340px;width:40%}`;document.head.appendChild(PCSS);
-async function mdirLoad(){if(MDIR||!window.showDirectoryPicker)return;MDIR=await idbGet("musicDir");if(MDIR){try{MDIR_OK=(await MDIR.queryPermission({mode:"read"}))==="granted"}catch(e){MDIR=null}}}
+async function mdirLoad(){if(MDIR||!window.showDirectoryPicker)return;MDIR=await idbGet("musicDir");if(MDIR){try{MDIR_OK=(await within(MDIR.queryPermission({mode:"read"}),5000))==="granted"}catch(e){MDIR=null}}}
 async function mdirPick(){try{MDIR=await showDirectoryPicker({mode:"read"});MDIR_OK=true;DIRMAP=null;idbPut("musicDir",MDIR);return true}catch(e){return false}}
-async function mdirRegrant(){try{MDIR_OK=(await MDIR.requestPermission({mode:"read"}))==="granted"}catch(e){MDIR_OK=false}
-  if(MDIR_OK){try{for await(const x of MDIR.entries())break}catch(e){MDIR_OK=false}} /* la cartella c'è ancora? (hard disk staccato) */
+const within=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r("timeout"),ms))]);
+async function mdirRegrant(){try{MDIR_OK=(await within(MDIR.requestPermission({mode:"read"}),10000))==="granted"}catch(e){MDIR_OK=false}
+  if(MDIR_OK){try{const it=MDIR.entries();if((await within(it.next(),8000))==="timeout")MDIR_OK=false}catch(e){MDIR_OK=false}} /* la cartella c'è ancora? (hard disk staccato) */
   return MDIR_OK}
 /* chiede il permesso; se il browser dice di no, offre di scegliere di nuovo la cartella (serve un altro clic) */
-async function mdirEnsure(say){await mdirLoad();
+async function mdirEnsure(say){say&&say("Cerco la cartella della musica…");await mdirLoad();
   if(!MDIR){if(await mdirPick())return true;say&&say("Cartella non scelta.");return false}
   if(MDIR_OK)return true;
+  say&&say("Chiedo il permesso: se compare una finestrella, rispondi «Consenti»…");
   if(await mdirRegrant())return true;
   say&&say(`Il permesso non è arrivato, oppure l'hard disk non è collegato. Controlla l'hard disk e <button class="sec" data-mpick="1">scegli di nuovo la cartella</button> (quella dell'Archivio Renata).`);
   return false}
@@ -498,7 +500,7 @@ const isCopied=d=>[d.code,noB(d.code)].some(dirHas);
 /* solo i CD si copiano: vinili, cassette, DVD no */
 const copiable=d=>{const s=String(d.sup||"").toLowerCase();return !s||/\bcd\b|cd/.test(s)&&!/dvd/.test(s)};
 const codeOfDir=n=>(n.match(/^([A-Z]{1,8}\d{2,4}[A-Z]?(?:_\d{2})?)(?:\s|$)/)||[])[1];
-async function buildMap(){DIRMAP={};const walk=async(dir,depth)=>{for await(const [n,h] of dir.entries()){if(h.kind!=="directory")continue;const c=codeOfDir(n);if(c){if(!DIRMAP[c])DIRMAP[c]=h}else if(depth<2)await walk(h,depth+1)}};await walk(MDIR,0)}
+async function buildMap(say){DIRMAP={};let n0=0;const walk=async(dir,depth)=>{for await(const [n,h] of dir.entries()){if(h.kind!=="directory")continue;const c=codeOfDir(n);if(c){if(!DIRMAP[c])DIRMAP[c]=h;if(say&&++n0%200===0)say(`Leggo le cartelle… ${n0}`)}else if(depth<2&&!/^(\$|System Volume Information|\.)/i.test(n)){try{await walk(h,depth+1)}catch(e){}}}};await walk(MDIR,0)}
 async function filesOf(code){if(!DIRMAP)await buildMap();const h=DIRMAP[code];if(!h)return null;const f=[];for await(const [n,x] of h.entries())if(x.kind==="file"&&/\.(flac|mp3|m4a|wav|ogg)$/i.test(n))f.push([n,x]);f.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));return f}
 function playerBar(){let p=$("#player");if(!p){p=document.createElement("div");p.id="player";p.innerHTML=`<button id="pl-prev" title="Brano precedente">⏮</button><b id="pl-t"></b><button id="pl-next" title="Brano successivo">⏭</button><button id="pl-x" title="Chiudi">✕</button>`;document.body.appendChild(p);p.insertBefore(AUD,$("#pl-next"));AUD.controls=true;$("#pl-prev").onclick=()=>playAt(QI-1);$("#pl-next").onclick=()=>playAt(QI+1);$("#pl-x").onclick=()=>{AUD.pause();p.remove();marks()}}return p}
 let CUR_URL=null;
