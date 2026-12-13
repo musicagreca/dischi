@@ -51,13 +51,13 @@ function build(){MAYBE=null;NOART=null;
   const addM=(name,kind,t)=>{name=name.trim();if(!name)return;const k=norm(name);if(!k)return;(MUS[k]||(MUS[k]={name,perf:[],mus:[],lyr:[],roles:new Set()}))[kind].push(t);};
   for(const [code,list] of Object.entries(DATA.t)){const d=BY[code];if(!d||d.copyOf)continue;
     for(const r of list){const t={d,n:r[0],title:r[1],tr:r[2],tipo:r[3],dur:r[4],mus:r[5],lyr:r[6],perf:r[7],note:r[8]};
-      t.k=norm(t.title);t.kt=norm(t.tr);t.pk=phon(t.title+" "+(t.tr||""));const _pm=String(t.title).match(/^(.*?)\s*\(([^()]+)\)\s*$/);t.site=SITE_S[t.k]||SITE_S[" "+loose(t.title)]||(_pm&&(SITE_S[" "+loose(_pm[1])]||SITE_S[" "+loose(_pm[2])]))||"";if(!t.site&&/\s[–—-]\s|\s\/\s/.test(t.title)){const ps=t.title.split(/\s+[–—-]\s+|\s+\/\s+/).map(x=>x.trim()).filter(Boolean);t.siteParts=ps.map(x=>({x,id:SITE_S[norm(x)]||SITE_S[" "+loose(x)]||maybeSite(loose(x))&&noArt(loose(x)).length>3&&NOART[noArt(loose(x))]||""}));if(t.siteParts.some(q=>q.id))t.site=t.siteParts.find(q=>q.id).id;else t.siteParts=null}if(!t.site&&t.k){t.siteMaybe=maybeSite(loose(t.title));if(t.siteMaybe)t.maybeAuth=authCheck(t,t.siteMaybe)}t.cz=CS[t.k]||CS[" "+loose(t.title)]||"";d.tracks.push(t);TR.push(t);
+      t.k=norm(t.title);t.sk=norm(String(t.title).replace(/\s*\([^()]*\)\s*$/,""))||t.k;t.kt=norm(t.tr);t.pk=phon(t.title+" "+(t.tr||""));const _pm=String(t.title).match(/^(.*?)\s*\(([^()]+)\)\s*$/);t.site=SITE_S[t.k]||SITE_S[" "+loose(t.title)]||(_pm&&(SITE_S[" "+loose(_pm[1])]||SITE_S[" "+loose(_pm[2])]))||"";if(!t.site&&/\s[–—-]\s|\s\/\s/.test(t.title)){const ps=t.title.split(/\s+[–—-]\s+|\s+\/\s+/).map(x=>x.trim()).filter(Boolean);t.siteParts=ps.map(x=>({x,id:SITE_S[norm(x)]||SITE_S[" "+loose(x)]||maybeSite(loose(x))&&noArt(loose(x)).length>3&&NOART[noArt(loose(x))]||""}));if(t.siteParts.some(q=>q.id))t.site=t.siteParts.find(q=>q.id).id;else t.siteParts=null}if(!t.site&&t.k){t.siteMaybe=maybeSite(loose(t.title));if(t.siteMaybe)t.maybeAuth=authCheck(t,t.siteMaybe)}t.cz=CS[t.k]||CS[" "+loose(t.title)]||"";d.tracks.push(t);TR.push(t);
       t.perfL=(t.perf||"").split(";").map(parsePerf).filter(x=>x&&x.name);
       t.perfL.forEach(p=>p.name.split(/\s\/\s/).forEach(nm=>{nm=nm.trim();if(!nm||!norm(nm))return;addM(nm,"perf",t);if(p.role)MUS[norm(nm)].roles.add(p.role)}));
       splitN(t.mus).forEach(x=>addM(x,"mus",t));splitN(t.lyr).forEach(x=>addM(x,"lyr",t));}}
   DISCS.forEach(d=>d.tracks.sort((a,b)=>(+a.n||0)-(+b.n||0)));
   (DATA.m||[]).forEach(r=>{const k=norm(r[0]);const m=MUS[k]||(MUS[k]={name:r[0],perf:[],mus:[],lyr:[],roles:new Set()});m.it=r[1];m.born=r[2];m.died=r[3];m.rl=r[4];m.instr=r[5];m.nick=r[6];m.siteFlag=r[7]});
-  MLIST=Object.entries(MUS).map(([k,m])=>{m.k=k;m.pk=phon([m.name,m.it,m.nick].filter(Boolean).join(" "));m.cnt=m.perf.length+m.mus.length+m.lyr.length;m.site=SITE_P[k]||SITE_P[canonP(m.name)]||"";m.cz=CP[k]||"";return m}).filter(m=>m.cnt>0&&!/^(παραδοσιακ|traditional|tradizional|trad\b|anonim|διαφορ|αγνωστ|d\.\s?p\.?$|domaine public|public domain|dominio pubblico)/.test(m.k)&&!GENERIC.test(m.k)).map(m=>{m.group=GRPNAME.test(m.name)||m.perf.some(t=>{const p=t.perfL.find(p=>norm(p.name)===m.k);return p&&GRPROLE.test(p.role||"")});return m}).sort((a,b)=>b.cnt-a.cnt);
+  MLIST=Object.entries(MUS).map(([k,m])=>{m.k=k;m.pk=phon([m.name,m.it,m.nick].filter(Boolean).join(" "));m.cnt=m.perf.length+m.mus.length+m.lyr.length;m.site=SITE_P[k]||SITE_P[canonP(m.name)]||"";m.cz=CP[k]||"";return m}).filter(m=>m.cnt>0&&!/^(παραδοσιακ|traditional|tradizional|trad\b|anonim|διαφορ|αγνωστ|d\.\s?p\.?$|domaine public|public domain|dominio pubblico)/.test(m.k)&&!GENERIC.test(m.k)).map(m=>{m.group=GRPNAME.test(m.name)||m.perf.some(t=>{const p=t.perfL.find(p=>norm(p.name)===m.k);return p&&GRPROLE.test(p.role||"")});return m}).sort((a,b)=>mcounts(b).all-mcounts(a).all||b.cnt-a.cnt);
   const g={};TR.forEach(t=>{if(!t.k)return;(g[t.k]||(g[t.k]={title:t.title,k:t.k,v:[]})).v.push(t)});
   SONGS=Object.values(g).sort((a,b)=>a.k.localeCompare(b.k,"el"));
   $("#stamp").textContent=DISCS.length?`${ALLD.length.toLocaleString("it")} dischi${ALLD.length>DISCS.length?" (di cui "+(ALLD.length-DISCS.length)+" doppi)":""} · ${TR.length.toLocaleString("it")} brani · aggiornato al ${DATA.date}`:"";
@@ -101,7 +101,7 @@ function songBlock(s){
   return `<div class="song"><div class="songhead"><b>${esc(s.title)}</b>${s.v[0].tr?`<i>${esc(s.v[0].tr)}</i>`:""}<span class="count">${s.v.length} ${s.v.length==1?"versione":"versioni"}</span>${siteLink(site)}${czLink(cz)}${!site&&!cz&&sMaybe(s)?(x=>maybeLink(x.siteMaybe,(s.v.find(t=>t.maybeAuth==="ok")||x).maybeAuth))(s.v.find(t=>t.siteMaybe)):!site&&!cz&&sGr(s)?'<span class="badge off">non sul sito</span>':""}</div>
   <ul>${s.v.map(t=>`<li><button class="ver" data-disc="${esc(t.d.code)}">${covImg(t.d,"xs")}<span class="code">${esc(t.d.code)}</span><span>${esc(t.perfL.map(p=>p.name).join(", ")||t.d.artist||"")}<small>${esc(t.d.title)}</small></span>${shelfOf(t.d)}</button></li>`).join("")}</ul></div>`;
 }
-const musRow=m=>{const c=mcounts(m);const parts=[c.sing&&`${c.sing} cantate`,c.ins&&`${c.ins} suonate`,c.mus&&`${c.mus} composte`,c.lyr&&`${c.lyr} testi`].filter(Boolean).join(" · ");
+const musRow=m=>{const c=mcounts(m);const parts=[c.sing&&`${c.sing} ${c.sing==1?"cantata":"cantate"}`,c.ins&&`${c.ins} ${c.ins==1?"suonata":"suonate"}`,c.mus&&`${c.mus} ${c.mus==1?"composta":"composte"}`,c.lyr&&`${c.lyr} ${c.lyr==1?"testo":"testi"}`].filter(Boolean).join(" · ");
   return `<button class="row mus" data-mus="${esc(m.k)}"><span class="main"><b>${esc(m.name)}</b><small>${esc([m.it&&m.it!==m.name?m.it:"",parts].filter(Boolean).join(" — "))}</small></span>${m.site?'<span class="badge">sul sito</span>':m.cz?'<span class="badge cz">canzoniere</span>':m.group?'<span class="badge off">gruppo</span>':'<span class="badge off">da scrivere</span>'}<span class="num">${mval(m)}</span></button>`};
 
 function summary(){
@@ -181,9 +181,11 @@ let mshown=150,mq="",mrole="",msite="",msort="n",mlet="";
 const VOC=/τραγο|φων|voce|voci|vocal|canto|cant|ερμην|tenor|soprano|baritono|contralto|mezzosoprano|basso \(voce\)|χορωδ|coro|choir/i;
 // né cantate né suonate: direzione, arrangiamento, narrazione
 const OTH=/direttor|direzione|διεύθυν|διευθ|αφήγ|απαγγ|narra|recit|διασκευ|ενορχ|arrang|orchestraz/i;
-function mcounts(m){if(m._c)return m._c;let sing=0,ins=0;m.perf.forEach(t=>{const p=t.perfL.find(p=>norm(p.name)===m.k);const r=p&&p.role||"";if(!r||VOC.test(r))sing++;else if(!OTH.test(r))ins++});return m._c={sing,ins,mus:m.mus.length,lyr:m.lyr.length}}
+function mcounts(m){if(m._c)return m._c;let sing=0,ins=0;const S=new Set(),I=new Set(),P=new Set(),A=new Set();m.perf.forEach(t=>{P.add(t.sk);A.add(t.sk);const p=t.perfL.find(p=>norm(p.name)===m.k);const r=p&&p.role||"";if(!r||VOC.test(r)){sing++;S.add(t.sk)}else if(!OTH.test(r)){ins++;I.add(t.sk)}});const MU=new Set(m.mus.map(t=>t.sk)),LY=new Set(m.lyr.map(t=>t.sk));MU.forEach(x=>A.add(x));LY.forEach(x=>A.add(x));
+  /* sing/ins/mus/lyr = canzoni diverse; i numeri con «n» davanti = incisioni */
+  return m._c={sing:S.size,ins:I.size,mus:MU.size,lyr:LY.size,perf:P.size,all:A.size,nsing:sing,nins:ins,nperf:m.perf.length,nmus:m.mus.length,nlyr:m.lyr.length}}
 const ROLES=[["","Tutti"],["sing","Cantanti"],["ins","Strumentisti"],["mus","Compositori"],["lyr","Parolieri"]];
-const mval=m=>{const c=mcounts(m);return mrole?c[mrole]:m.cnt};
+const mval=m=>{const c=mcounts(m);return mrole?c[mrole]:c.all};
 const mfirst=m=>{const c=norm(m.name)[0]||"#";return /\p{L}/u.test(c)?c:"#"};
 function renderMus(){
   const k=norm(mq);
@@ -252,13 +254,13 @@ function renderNum(){
   const dec={};DISCS.forEach(d=>{const y=parseInt(d.year);if(y>1890&&y<2100){const k=Math.floor(y/10)*10;dec[k]=(dec[k]||0)+1}});
   const decs=Object.entries(dec).sort((a,b)=>a[0]-b[0]).map(([k,n])=>[k+"–"+(String(+k+9).slice(2)),n]);
   const labs=count(DISCS.filter(d=>d.label),d=>d.label.split("/")[0].trim()).slice(0,12);
-  const tops=MLIST.slice(0,15).map(m=>[m.name,m.cnt,`data-mus="${esc(m.k)}"`]);
+  const tops=MLIST.slice(0,15).map(m=>[m.name,mcounts(m).all,`data-mus="${esc(m.k)}"`]);
   const vers=SONGS.slice().sort((a,b)=>b.v.length-a.v.length).slice(0,15).map(s=>[s.title,s.v.length,`data-q="${esc(s.title)}"`]);
   const noyear=DISCS.length-Object.values(dec).reduce((a,b)=>a+b,0);
   $("#out-numeri").innerHTML=`<section><h3>Dischi per categoria</h3>${bars(cats.map(([c,n])=>[c,n,`data-cat="${esc(c)}"`]),"dischi")}</section>
   <section><h3>Dischi per decennio di uscita</h3>${bars(decs,"dischi")}<p class="hint">${noyear} dischi senza anno non sono contati.</p></section>
   <section><h3>Canzoni con più versioni</h3>${bars(vers,"versioni")}</section>
-  <section><h3>Musicisti più presenti</h3><p class="hint">Conta i brani in cui compaiono come interpreti, compositori o parolieri.</p>${bars(tops,"brani")}</section>
+  <section><h3>Musicisti più presenti</h3><p class="hint">Conta le canzoni diverse in cui compaiono come interpreti, compositori o parolieri (la stessa canzone in più dischi conta una volta).</p>${bars(tops,"canzoni")}</section>
   <section><h3>Etichette più presenti</h3>${bars(labs,"dischi")}</section>`;
 }
 /* ---------- panels ---------- */
@@ -283,7 +285,7 @@ function openMus(k){
   const needs=isGreek(m.name)?!m.site:!m.cz;
   $("#panel-body").innerHTML=`<p class="eyebrow">Musicista ${siteLink(m.site,'scheda sul sito')} ${czLink(m.cz,'persona')}</p><h2>${esc(m.name)}</h2>${needs?`<p class="scrivi"><button type="button" data-scrivi="${esc(k)}">✍️ Scrivi la scheda</button> <span id="scrivi-msg">Copia i dati per l'admin ${isGreek(m.name)?"del sito":"del canzoniere"}.</span></p>`:""}<p class="by">${esc([m.it,m.nick&&"«"+m.nick+"»"].filter(Boolean).join(" · "))}</p>
   ${life?`<p class="notes">${esc(life)}</p>`:""}${m.instr||m.rl?`<p class="notes">${esc([m.rl,m.instr].filter(Boolean).join(" — "))}</p>`:""}
-  <div class="tiles small"><div><b>${list.length}</b><span>dischi</span></div><div><b>${m.perf.length}</b><span>come interprete</span></div><div><b>${m.mus.length}</b><span>come compositore</span></div><div><b>${m.lyr.length}</b><span>come paroliere</span></div></div>
+  ${(c=>{const inc=n=>`<br>${n} ${n==1?"incisione":"incisioni"}`;return `<div class="tiles small"><div><b>${list.length}</b><span>dischi<br>${c.all} ${c.all==1?"canzone":"canzoni"} in tutto</span></div><div><b>${c.perf}</b><span>${c.perf==1?"canzone":"canzoni"} come interprete${inc(c.nperf)}</span></div><div><b>${c.mus}</b><span>${c.mus==1?"canzone":"canzoni"} come compositore${inc(c.nmus)}</span></div><div><b>${c.lyr}</b><span>${c.lyr==1?"canzone":"canzoni"} come paroliere${inc(c.nlyr)}</span></div></div>`})(mcounts(m))}
   <h3>Nei tuoi dischi</h3>${list.map(x=>`<div class="mdisc">${discRow(x.d)}<ul>${x.items.map(([t,r])=>`<li><span class="tn">${esc(t.n)}</span> ${esc(t.title)} <span class="role">${esc(r.join(", "))}</span> ${tBadge(t)}</li>`).join("")}</ul></div>`).join("")}`;
   showPanel();
 }
