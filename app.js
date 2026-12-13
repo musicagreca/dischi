@@ -99,7 +99,7 @@ function search(q){
 function songBlock(s){
   const site=(s.v.find(t=>t.site)||{}).site;const cz=(s.v.find(t=>t.cz)||{}).cz;
   return `<div class="song"><div class="songhead"><b>${esc(s.title)}</b>${s.v[0].tr?`<i>${esc(s.v[0].tr)}</i>`:""}<span class="count">${s.v.length} ${s.v.length==1?"versione":"versioni"}</span>${siteLink(site)}${czLink(cz)}${!site&&!cz&&sMaybe(s)?(x=>maybeLink(x.siteMaybe,(s.v.find(t=>t.maybeAuth==="ok")||x).maybeAuth))(s.v.find(t=>t.siteMaybe)):!site&&!cz&&sGr(s)?'<span class="badge off">non sul sito</span>':""}</div>
-  <ul>${s.v.map(t=>`<li><button class="ver" data-disc="${esc(t.d.code)}">${covImg(t.d,"xs")}<span class="code">${esc(t.d.code)}</span><span>${esc(t.perfL.map(p=>p.name).join(", ")||t.d.artist||"")}<small>${esc(t.d.title)}</small></span>${shelfOf(t.d)}</button></li>`).join("")}</ul></div>`;
+  <ul>${s.v.map(t=>`<li><button class="ver" data-disc="${esc(t.d.code)}" data-n="${esc(t.n)}">${covImg(t.d,"xs")}<span class="code">${esc(t.d.code)}</span><span>${esc(t.perfL.map(p=>p.name).join(", ")||t.d.artist||"")}<small>${esc(t.d.title)}</small></span>${shelfOf(t.d)}</button></li>`).join("")}</ul></div>`;
 }
 const musRow=m=>{const c=mcounts(m);const parts=[c.sing&&`${c.sing} ${c.sing==1?"cantata":"cantate"}`,c.ins&&`${c.ins} ${c.ins==1?"suonata":"suonate"}`,c.mus&&`${c.mus} ${c.mus==1?"composta":"composte"}`,c.lyr&&`${c.lyr} ${c.lyr==1?"testo":"testi"}`].filter(Boolean).join(" · ");
   return `<button class="row mus" data-mus="${esc(m.k)}"><span class="main"><b>${esc(m.name)}</b><small>${esc([m.it&&m.it!==m.name?m.it:"",parts].filter(Boolean).join(" — "))}</small></span>${m.site?'<span class="badge">sul sito</span>':m.cz?'<span class="badge cz">canzoniere</span>':m.group?'<span class="badge off">gruppo</span>':'<span class="badge off">da scrivere</span>'}<span class="num">${mval(m)}</span></button>`};
@@ -296,14 +296,26 @@ let MCUR=null;
 function mview(v){if(!MCUR)return;const {m,list}=MCUR;
   document.querySelectorAll(".mt").forEach(b=>b.classList.toggle("on",b.dataset.mview===v));
   const box=$("#mview");if(!box)return;
-  if(v==="discs"){box.innerHTML=`<h3>Nei tuoi dischi <span class="count">${list.length}</span></h3>${list.map(x=>`<div class="mdisc">${discRow(x.d)}<ul>${x.items.map(([t,r])=>`<li><span class="tn">${esc(t.n)}</span> ${esc(t.title)} <span class="role">${esc(r.join(", "))}</span> ${tBadge(t)}</li>`).join("")}</ul></div>`).join("")}`;return}
+  if(v==="discs"){box.innerHTML=`<h3>Nei tuoi dischi <span class="count">${list.length}</span></h3>${list.map(x=>`<div class="mdisc">${discRow(x.d)}<ul>${x.items.map(([t,r])=>`<li data-pc="${esc(t.d.code)}" data-pn="${esc(t.n)}" data-pt="${esc(t.title)}"><span class="tn">${esc(t.n)}</span> ${esc(t.title)} <span class="role">${esc(r.join(", "))}</span> ${tBadge(t)}</li>`).join("")}</ul></div>`).join("")}`;addPlay(box);return}
   const src=v==="all"?[...m.perf,...m.mus,...m.lyr]:m[v];
   const g={};src.forEach(t=>{const x=g[t.sk]||(g[t.sk]={k:t.sk,v:[],tc:{}});if(!x.v.includes(t)){x.v.push(t);x.tc[t.title]=(x.tc[t.title]||0)+1}});
   const songs=Object.values(g).map(x=>({...x,title:Object.entries(x.tc).sort((a,b)=>b[1]-a[1])[0][0]})).sort((a,b)=>norm(a.title).localeCompare(norm(b.title),"el"));
   const lab={all:"Tutte le canzoni",perf:"Canzoni come interprete",mus:"Canzoni come compositore",lyr:"Canzoni come paroliere"}[v];
   box.innerHTML=`<h3>${lab} <span class="count">${songs.length}</span></h3><p class="hint">In ordine alfabetico. Sotto ogni canzone, i dischi in cui c'è.</p>${songs.map(songBlock).join("")}`;
+  box.querySelectorAll(".song").forEach(sg=>{const tt=sg.querySelector(".songhead b")?.textContent||"";sg.querySelectorAll("li").forEach(li=>{const b=li.querySelector(".ver");li.dataset.pc=b.dataset.disc;li.dataset.pn=b.dataset.n;li.dataset.pt=tt})});addPlay(box);
   box.scrollIntoView({behavior:"smooth",block:"start"});
 }
+/* ascolto dalla scheda del musicista (solo computer, con la cartella della musica) */
+function addPlay(box){if(!window.showDirectoryPicker)return;const lis=[...box.querySelectorAll("li[data-pc]")];if(!lis.length)return;
+  lis.forEach((li,i)=>{li.style.display="flex";li.style.alignItems="center";li.style.gap="6px";if(li.querySelector(".ver"))li.querySelector(".ver").style.flex="1";const b=document.createElement("button");b.className="tplay";b.type="button";b.dataset.k=li.dataset.pc+"#n"+li.dataset.pn;b.dataset.mplay=i;b.title="Ascolta";b.textContent="▶";li.appendChild(b)});
+  const bar=document.createElement("div");bar.className="listen";bar.innerHTML=`<button type="button" data-mplay="0">▶ Ascolta tutto l'elenco</button><small id="mp-msg">${lis.length} brani, uno dopo l'altro, dai CD copiati sull'hard disk.</small>`;const h=box.querySelector("h3");h?h.after(bar):box.prepend(bar);marks()}
+async function fileFor(code,n){let f;try{f=await filesOf(code)}catch(e){return null}if(!f||!f.length)return null;const d=BY[code];const tr=d?d.tracks:[];
+  if(f.length===tr.length){const i=tr.findIndex(t=>String(t.n)===String(n));return i>=0?f[i][1]:null}
+  const g=f.find(([nm])=>parseInt(nm,10)===+n);return g?g[1]:null}
+async function mplay(start){const box=$("#mview");if(!box)return;const msg=$("#mp-msg");const say=t=>{if(msg)msg.innerHTML=t};
+  if(!(await mdirEnsure(say)))return;
+  QUEUE=[...box.querySelectorAll("li[data-pc]")].map(li=>{const c=li.dataset.pc,n=li.dataset.pn,d=BY[c];return {k:c+"#n"+n,label:`${li.dataset.pt} — ${d?d.title:c} (${c})`,get:()=>fileFor(c,n)}});
+  say(`${QUEUE.length} brani in coda.`);playAt(+start||0)}
 let lastFocus=null;
 function showPanel(){lastFocus=document.activeElement;$("#panel").hidden=false;$("#panel").scrollTop=0;$("#panel-close").focus();document.body.classList.add("locked")}
 function closePanel(){$("#panel").hidden=true;document.body.classList.remove("locked");lastFocus&&lastFocus.focus&&lastFocus.focus()}
@@ -390,6 +402,7 @@ document.addEventListener("click",e=>{
   const pe=e.target.closest("[data-print]");if(pe)return doPrint(pe.dataset.print);
   if(e.target.closest("[data-scan]"))return openScanner();
   const sm=e.target.closest("[data-shelfmap]");if(sm){e.preventDefault();return openShelf(sm.dataset.shelfmap)}
+  const mp=e.target.closest("[data-mplay]");if(mp){e.preventDefault();e.stopPropagation();return mplay(mp.dataset.mplay)}
   const mv=e.target.closest("[data-mview]");if(mv){e.preventDefault();return mview(mv.dataset.mview)}
   const se=e.target.closest("[data-scrivi]");if(se)return scrivi(se.dataset.scrivi);
   const nc=e.target.closest("[data-ncon],[data-ncoff],[data-ncpick],[data-ncprint],[data-mpick]");if(nc){e.preventDefault();
@@ -522,7 +535,7 @@ async function buildMap(say){DIRMAP={};let n0=0;const walk=async(dir,depth)=>{fo
 async function filesOf(code){if(!DIRMAP)await buildMap();const h=DIRMAP[code];if(!h)return null;const f=[];for await(const [n,x] of h.entries())if(x.kind==="file"&&/\.(flac|mp3|m4a|wav|ogg)$/i.test(n))f.push([n,x]);f.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));return f}
 function playerBar(){let p=$("#player");if(!p){p=document.createElement("div");p.id="player";p.innerHTML=`<button id="pl-prev" title="Brano precedente">⏮</button><b id="pl-t"></b><button id="pl-next" title="Brano successivo">⏭</button><button id="pl-x" title="Chiudi">✕</button>`;document.body.appendChild(p);p.insertBefore(AUD,$("#pl-next"));AUD.controls=true;$("#pl-prev").onclick=()=>playAt(QI-1);$("#pl-next").onclick=()=>playAt(QI+1);$("#pl-x").onclick=()=>{AUD.pause();p.remove();marks()}}return p}
 let CUR_URL=null;
-async function playAt(i){if(i<0||i>=QUEUE.length)return;QI=i;const q=QUEUE[i];playerBar();$("#pl-t").textContent=`${q.label}`;if(CUR_URL)URL.revokeObjectURL(CUR_URL);CUR_URL=URL.createObjectURL(await q.h.getFile());AUD.src=CUR_URL;AUD.play().catch(()=>{});marks()}
+async function playAt(i){if(i<0||i>=QUEUE.length)return;QI=i;const q=QUEUE[i];playerBar();$("#pl-t").textContent=`${q.label}`;let h=q.h;if(!h&&q.get){h=await q.get();if(!h){$("#pl-t").textContent=`Non copiato: ${q.label}`;marks();if(i+1<QUEUE.length)setTimeout(()=>{if(QI===i)playAt(i+1)},1200);return}}if(CUR_URL)URL.revokeObjectURL(CUR_URL);CUR_URL=URL.createObjectURL(await h.getFile());AUD.src=CUR_URL;AUD.play().catch(()=>{});marks()}
 AUD.onended=()=>{if(QI+1<QUEUE.length)playAt(QI+1)};
 function marks(){document.querySelectorAll(".tplay").forEach(b=>{const on=$("#player")&&QUEUE[QI]&&b.dataset.k===QUEUE[QI].k;b.classList.toggle("on",!!on);b.textContent=on?"♪":"▶"})}
 async function attachPlayer(d){
