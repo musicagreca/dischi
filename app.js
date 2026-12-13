@@ -285,9 +285,24 @@ function openMus(k){
   const needs=isGreek(m.name)?!m.site:!m.cz;
   $("#panel-body").innerHTML=`<p class="eyebrow">Musicista ${siteLink(m.site,'scheda sul sito')} ${czLink(m.cz,'persona')}</p><h2>${esc(m.name)}</h2>${needs?`<p class="scrivi"><button type="button" data-scrivi="${esc(k)}">✍️ Scrivi la scheda</button> <span id="scrivi-msg">Copia i dati per l'admin ${isGreek(m.name)?"del sito":"del canzoniere"}.</span></p>`:""}<p class="by">${esc([m.it,m.nick&&"«"+m.nick+"»"].filter(Boolean).join(" · "))}</p>
   ${life?`<p class="notes">${esc(life)}</p>`:""}${m.instr||m.rl?`<p class="notes">${esc([m.rl,m.instr].filter(Boolean).join(" — "))}</p>`:""}
-  ${(c=>{const inc=n=>`<br>${n} ${n==1?"incisione":"incisioni"}`;return `<div class="tiles small"><div><b>${list.length}</b><span>dischi<br>${c.all} ${c.all==1?"canzone":"canzoni"} in tutto</span></div><div><b>${c.perf}</b><span>${c.perf==1?"canzone":"canzoni"} come interprete${inc(c.nperf)}</span></div><div><b>${c.mus}</b><span>${c.mus==1?"canzone":"canzoni"} come compositore${inc(c.nmus)}</span></div><div><b>${c.lyr}</b><span>${c.lyr==1?"canzone":"canzoni"} come paroliere${inc(c.nlyr)}</span></div></div>`})(mcounts(m))}
-  <h3>Nei tuoi dischi</h3>${list.map(x=>`<div class="mdisc">${discRow(x.d)}<ul>${x.items.map(([t,r])=>`<li><span class="tn">${esc(t.n)}</span> ${esc(t.title)} <span class="role">${esc(r.join(", "))}</span> ${tBadge(t)}</li>`).join("")}</ul></div>`).join("")}`;
+  ${(c=>{const inc=n=>`<br>${n} ${n==1?"incisione":"incisioni"}`;const T=(v,b,l)=>`<button type="button" class="mt" data-mview="${v}"><b>${b}</b><span>${l}</span></button>`;return `<div class="tiles small mtiles">${T("discs",list.length,`dischi<br>${c.all} ${c.all==1?"canzone":"canzoni"} in tutto`)}${T("perf",c.perf,`${c.perf==1?"canzone":"canzoni"} come interprete${inc(c.nperf)}`)}${T("mus",c.mus,`${c.mus==1?"canzone":"canzoni"} come compositore${inc(c.nmus)}`)}${T("lyr",c.lyr,`${c.lyr==1?"canzone":"canzoni"} come paroliere${inc(c.nlyr)}`)}</div>`})(mcounts(m))}
+  <p class="hint">Tocca un riquadro per vedere l'elenco · <a href="#" data-mview="all">tutte le ${mcounts(m).all} canzoni</a></p>
+  <div id="mview"></div>`;
+  MCUR={m,list};mview("discs");
   showPanel();
+}
+let MCUR=null;
+{const st=document.createElement("style");st.textContent=`.mtiles .mt{display:block;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}.mtiles .mt:hover{background:var(--cobalt-soft)}.mtiles .mt.on{border:2px solid var(--cobalt);padding:11px}.mtiles .mt b{display:block;font-family:var(--display);font-weight:400;font-size:1.3rem;color:var(--cobalt);font-variant-numeric:tabular-nums}.mtiles .mt span{font-size:.78rem;color:var(--muted)}`;document.head.appendChild(st)}
+function mview(v){if(!MCUR)return;const {m,list}=MCUR;
+  document.querySelectorAll(".mt").forEach(b=>b.classList.toggle("on",b.dataset.mview===v));
+  const box=$("#mview");if(!box)return;
+  if(v==="discs"){box.innerHTML=`<h3>Nei tuoi dischi <span class="count">${list.length}</span></h3>${list.map(x=>`<div class="mdisc">${discRow(x.d)}<ul>${x.items.map(([t,r])=>`<li><span class="tn">${esc(t.n)}</span> ${esc(t.title)} <span class="role">${esc(r.join(", "))}</span> ${tBadge(t)}</li>`).join("")}</ul></div>`).join("")}`;return}
+  const src=v==="all"?[...m.perf,...m.mus,...m.lyr]:m[v];
+  const g={};src.forEach(t=>{const x=g[t.sk]||(g[t.sk]={k:t.sk,v:[],tc:{}});if(!x.v.includes(t)){x.v.push(t);x.tc[t.title]=(x.tc[t.title]||0)+1}});
+  const songs=Object.values(g).map(x=>({...x,title:Object.entries(x.tc).sort((a,b)=>b[1]-a[1])[0][0]})).sort((a,b)=>norm(a.title).localeCompare(norm(b.title),"el"));
+  const lab={all:"Tutte le canzoni",perf:"Canzoni come interprete",mus:"Canzoni come compositore",lyr:"Canzoni come paroliere"}[v];
+  box.innerHTML=`<h3>${lab} <span class="count">${songs.length}</span></h3><p class="hint">In ordine alfabetico. Sotto ogni canzone, i dischi in cui c'è.</p>${songs.map(songBlock).join("")}`;
+  box.scrollIntoView({behavior:"smooth",block:"start"});
 }
 let lastFocus=null;
 function showPanel(){lastFocus=document.activeElement;$("#panel").hidden=false;$("#panel").scrollTop=0;$("#panel-close").focus();document.body.classList.add("locked")}
@@ -375,6 +390,7 @@ document.addEventListener("click",e=>{
   const pe=e.target.closest("[data-print]");if(pe)return doPrint(pe.dataset.print);
   if(e.target.closest("[data-scan]"))return openScanner();
   const sm=e.target.closest("[data-shelfmap]");if(sm){e.preventDefault();return openShelf(sm.dataset.shelfmap)}
+  const mv=e.target.closest("[data-mview]");if(mv){e.preventDefault();return mview(mv.dataset.mview)}
   const se=e.target.closest("[data-scrivi]");if(se)return scrivi(se.dataset.scrivi);
   const nc=e.target.closest("[data-ncon],[data-ncoff],[data-ncpick],[data-ncprint],[data-mpick]");if(nc){e.preventDefault();
     if(nc.dataset.ncon)return shelfNC(nc.dataset.ncon);
