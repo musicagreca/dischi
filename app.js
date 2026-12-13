@@ -307,10 +307,14 @@ function mview(v){if(!MCUR)return;const {m,list}=MCUR;
 }
 /* ascolto dalla scheda del musicista (solo computer, con la cartella della musica)
    ▶ sul brano = solo quell'incisione; «Ascolta tutte le canzoni» = una versione per canzone (la prima copiata) */
-function addPlay(box,songs){if(!window.showDirectoryPicker)return;const lis=[...box.querySelectorAll("li[data-pc]")];if(!lis.length)return;
+function addPlay(box,songs){if(!window.showDirectoryPicker)return;
+  /* il ▶ solo per i CD (non vinili, cassette, DVD) e, se la cartella è già stata letta, solo per i dischi copiati */
+  const okDisc=c=>{const d=BY[c];return d&&copiable(d)&&(!DIRMAP||isCopied(d))};
+  box.querySelectorAll("li[data-pc]").forEach(li=>{if(!okDisc(li.dataset.pc))li.removeAttribute("data-pc")});
+  const lis=[...box.querySelectorAll("li[data-pc]")];if(!lis.length)return;
   lis.forEach((li,i)=>{li.style.display="flex";li.style.alignItems="center";li.style.gap="6px";if(li.querySelector(".ver"))li.querySelector(".ver").style.flex="1";const b=document.createElement("button");b.className="tplay";b.type="button";b.dataset.k=li.dataset.pc+"#n"+li.dataset.pn;b.dataset.mone=i;b.title="Ascolta questa incisione";b.textContent="▶";li.appendChild(b)});
-  if(!songs)return;const n=box.querySelectorAll(".song").length;
-  const bar=document.createElement("div");bar.className="listen";bar.innerHTML=`<button type="button" data-mplay="1">▶ Ascolta tutte le ${n} canzoni</button><small id="mp-msg">una versione per canzone, dai CD copiati sull'hard disk; i doppioni non si ripetono.</small>`;const h=box.querySelector("h3");h?h.after(bar):box.prepend(bar);marks()}
+  if(!songs)return;const n=[...box.querySelectorAll(".song")].filter(sg=>sg.querySelector("li[data-pc]")).length;
+  const bar=document.createElement("div");bar.className="listen";bar.innerHTML=`<button type="button" data-mplay="1">▶ Ascolta le ${n} canzoni che sono su CD</button><small id="mp-msg">una versione per canzone, dai CD copiati sull'hard disk; i doppioni non si ripetono.</small>`;const h=box.querySelector("h3");h?h.after(bar):box.prepend(bar);marks()}
 async function fileFor(code,n){let f;try{f=await filesOf(code)}catch(e){return null}if(!f||!f.length)return null;const d=BY[code];const tr=d?d.tracks:[];
   if(f.length===tr.length){const i=tr.findIndex(t=>String(t.n)===String(n));return i>=0?f[i][1]:null}
   const g=f.find(([nm])=>parseInt(nm,10)===+n);return g?g[1]:null}
@@ -319,7 +323,7 @@ async function mplay(one){const box=$("#mview");if(!box)return;const msg=$("#mp-
   if(!(await mdirEnsure(say)))return;
   const lis=[...box.querySelectorAll("li[data-pc]")];
   if(one!==undefined){QUEUE=[liItem(lis[+one])];return playAt(0)}
-  QUEUE=[...box.querySelectorAll(".song")].map(sg=>{const vs=[...sg.querySelectorAll("li[data-pc]")].map(liItem);const it={k:vs[0].k,label:vs[0].label,get:async()=>{for(const v of vs){const h=await v.get();if(h){it.k=v.k;it.label=v.label;return h}}return null}};return it});
+  QUEUE=[...box.querySelectorAll(".song")].filter(sg=>sg.querySelector("li[data-pc]")).map(sg=>{const vs=[...sg.querySelectorAll("li[data-pc]")].map(liItem);const it={k:vs[0].k,label:vs[0].label,get:async()=>{for(const v of vs){const h=await v.get();if(h){it.k=v.k;it.label=v.label;return h}}return null}};return it});
   say(`${QUEUE.length} canzoni in coda, una versione ciascuna.`);playAt(0)}
 let lastFocus=null;
 function showPanel(){lastFocus=document.activeElement;$("#panel").hidden=false;$("#panel").scrollTop=0;$("#panel-close").focus();document.body.classList.add("locked")}
