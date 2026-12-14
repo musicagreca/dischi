@@ -293,7 +293,7 @@ function openMus(k){
 }
 let MCUR=null;
 {const st=document.createElement("style");st.textContent=`.mtiles .mt{display:block;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}.mtiles .mt:hover{background:var(--cobalt-soft)}.mtiles .mt.on{border:2px solid var(--cobalt);padding:11px}.mtiles .mt b{display:block;font-family:var(--display);font-weight:400;font-size:1.3rem;color:var(--cobalt);font-variant-numeric:tabular-nums}.mtiles .mt span{font-size:.78rem;color:var(--muted)}`;document.head.appendChild(st)}
-function mview(v){if(!MCUR)return;const {m,list}=MCUR;
+let MVIEW="discs";function mview(v){if(!MCUR)return;MVIEW=v;const {m,list}=MCUR;
   document.querySelectorAll(".mt").forEach(b=>b.classList.toggle("on",b.dataset.mview===v));
   const box=$("#mview");if(!box)return;
   if(v==="discs"){box.innerHTML=`<h3>Nei tuoi dischi <span class="count">${list.length}</span></h3>${list.map(x=>`<div class="mdisc">${discRow(x.d)}<ul>${x.items.map(([t,r])=>`<li data-pc="${esc(t.d.code)}" data-pn="${esc(t.n)}" data-pt="${esc(t.title)}"><span class="tn">${esc(t.n)}</span> ${esc(t.title)} <span class="role">${esc(r.join(", "))}</span> ${tBadge(t)}</li>`).join("")}</ul></div>`).join("")}`;addPlay(box,false);return}
@@ -307,7 +307,14 @@ function mview(v){if(!MCUR)return;const {m,list}=MCUR;
 }
 /* ascolto dalla scheda del musicista (solo computer, con la cartella della musica)
    ▶ sul brano = solo quell'incisione; «Ascolta tutte le canzoni» = una versione per canzone (la prima copiata) */
-function addPlay(box,songs){if(!window.showDirectoryPicker)return;
+async function addPlay(box,songs){if(!window.showDirectoryPicker)return;
+  /* niente ▶ finché la cartella della musica non è aperta: prima si sa quali CD sono copiati */
+  await mdirLoad();
+  if(!MDIR||!MDIR_OK){box.querySelectorAll("li[data-pc]").forEach(li=>li.removeAttribute("data-pc"));
+    const bar=document.createElement("div");bar.className="listen";bar.innerHTML=`<button type="button" class="sec">🎧 Collega la cartella della musica</button><small id="mp-msg">Per vedere quali canzoni si possono ascoltare.</small>`;
+    bar.querySelector("button").onclick=async()=>{const msg=bar.querySelector("small");if(await mdirEnsure(t=>{msg.innerHTML=t})&&MCUR)mview(MVIEW)};
+    const h=box.querySelector("h3");h?h.after(bar):box.prepend(bar);return}
+  if(!DIRMAP){const tmp=document.createElement("p");tmp.className="hint";tmp.textContent="Controllo quali CD sono copiati…";const h=box.querySelector("h3");h?h.after(tmp):box.prepend(tmp);try{await buildMap()}catch(e){}tmp.remove()}
   /* il ▶ solo per i CD (non vinili, cassette, DVD) e, se la cartella è già stata letta, solo per i dischi copiati */
   const okDisc=c=>{const d=BY[c];return d&&copiable(d)&&(!DIRMAP||isCopied(d))};
   box.querySelectorAll("li[data-pc]").forEach(li=>{if(!okDisc(li.dataset.pc))li.removeAttribute("data-pc")});
@@ -318,12 +325,12 @@ function addPlay(box,songs){if(!window.showDirectoryPicker)return;
 async function fileFor(code,n){let f;try{f=await filesOf(code)}catch(e){return null}if(!f||!f.length)return null;const d=BY[code];const tr=d?d.tracks:[];
   if(f.length===tr.length){const i=tr.findIndex(t=>String(t.n)===String(n));return i>=0?f[i][1]:null}
   const g=f.find(([nm])=>parseInt(nm,10)===+n);return g?g[1]:null}
-const liItem=li=>{const c=li.dataset.pc,n=li.dataset.pn,d=BY[c];return {k:c+"#n"+n,label:`${li.dataset.pt} — ${d?d.title:c} (${c})`,get:()=>fileFor(c,n)}};
+const liItem=li=>{const c=li.dataset.pc,n=li.dataset.pn,d=BY[c];return {k:c+"#n"+n,c,n,label:`${li.dataset.pt} — ${d?d.title:c} (${c})`,get:()=>fileFor(c,n)}};
 async function mplay(one){const box=$("#mview");if(!box)return;const msg=$("#mp-msg");const say=t=>{if(msg)msg.innerHTML=t};
   if(!(await mdirEnsure(say)))return;
   const lis=[...box.querySelectorAll("li[data-pc]")];
   if(one!==undefined){QUEUE=[liItem(lis[+one])];return playAt(0)}
-  QUEUE=[...box.querySelectorAll(".song")].filter(sg=>sg.querySelector("li[data-pc]")).map(sg=>{const vs=[...sg.querySelectorAll("li[data-pc]")].map(liItem);const it={k:vs[0].k,label:vs[0].label,get:async()=>{for(const v of vs){const h=await v.get();if(h){it.k=v.k;it.label=v.label;return h}}return null}};return it});
+  QUEUE=[...box.querySelectorAll(".song")].filter(sg=>sg.querySelector("li[data-pc]")).map(sg=>{const vs=[...sg.querySelectorAll("li[data-pc]")].map(liItem);const it={k:vs[0].k,c:vs[0].c,n:vs[0].n,label:vs[0].label,get:async()=>{for(const v of vs){const h=await v.get();if(h){it.k=v.k;it.label=v.label;it.c=v.c;it.n=v.n;return h}}return null}};return it});
   say(`${QUEUE.length} canzoni in coda, una versione ciascuna.`);playAt(0)}
 let lastFocus=null;
 function showPanel(){lastFocus=document.activeElement;$("#panel").hidden=false;$("#panel").scrollTop=0;$("#panel-close").focus();document.body.classList.add("locked")}
@@ -543,10 +550,28 @@ const copiable=d=>{const s=String(d.sup||"").toLowerCase();return !s||/\bcd\b|cd
 const codeOfDir=n=>(n.match(/^([A-Z]{1,8}\d{2,4}[A-Z]?(?:_\d{2})?)(?:\s|$)/)||[])[1];
 async function buildMap(say){DIRMAP={};let n0=0;const walk=async(dir,depth)=>{for await(const [n,h] of dir.entries()){if(h.kind!=="directory")continue;const c=codeOfDir(n);if(c){if(!DIRMAP[c])DIRMAP[c]=h;if(say&&++n0%200===0)say(`Leggo le cartelle… ${n0}`)}else if(depth<2&&!/^(\$|System Volume Information|\.)/i.test(n)){try{await walk(h,depth+1)}catch(e){}}}};await walk(MDIR,0)}
 async function filesOf(code){if(!DIRMAP)await buildMap();const h=DIRMAP[code];if(!h)return null;const f=[];for await(const [n,x] of h.entries())if(x.kind==="file"&&/\.(flac|mp3|m4a|wav|ogg)$/i.test(n))f.push([n,x]);f.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));return f}
-function playerBar(){let p=$("#player");if(!p){p=document.createElement("div");p.id="player";p.innerHTML=`<button id="pl-prev" title="Brano precedente">⏮</button><b id="pl-t"></b><button id="pl-next" title="Brano successivo">⏭</button><button id="pl-x" title="Chiudi">✕</button>`;document.body.appendChild(p);p.insertBefore(AUD,$("#pl-next"));AUD.controls=true;$("#pl-prev").onclick=()=>playAt(QI-1);$("#pl-next").onclick=()=>playAt(QI+1);$("#pl-x").onclick=()=>{AUD.pause();p.remove();marks()}}return p}
+function playerBar(){let p=$("#player");if(!p){p=document.createElement("div");p.id="player";p.innerHTML=`<button id="pl-prev" title="Brano precedente">⏮</button><b id="pl-t" title="Clicca per le notizie sulla canzone"></b><button id="pl-next" title="Brano successivo">⏭</button><button id="pl-x" title="Chiudi">✕</button>`;document.body.appendChild(p);p.insertBefore(AUD,$("#pl-next"));AUD.controls=true;$("#pl-prev").onclick=()=>playAt(QI-1);$("#pl-next").onclick=()=>playAt(QI+1);$("#pl-x").onclick=()=>{AUD.pause();p.remove();$("#pl-info")?.remove();marks()};$("#pl-t").onclick=()=>nowInfo()}return p}
 let CUR_URL=null;
-async function playAt(i){if(i<0||i>=QUEUE.length)return;QI=i;const q=QUEUE[i];playerBar();$("#pl-t").textContent=`${q.label}`;let h=q.h;if(!h&&q.get){h=await q.get();$("#pl-t").textContent=`${q.label}`;if(!h){$("#pl-t").textContent=`Non copiato: ${q.label}`;marks();if(i+1<QUEUE.length)setTimeout(()=>{if(QI===i)playAt(i+1)},1200);return}}if(CUR_URL)URL.revokeObjectURL(CUR_URL);CUR_URL=URL.createObjectURL(await h.getFile());AUD.src=CUR_URL;AUD.play().catch(()=>{});marks()}
+async function playAt(i){if(i<0||i>=QUEUE.length)return;QI=i;const q=QUEUE[i];playerBar();nowSet(q);let h=q.h;if(!h&&q.get){h=await q.get();nowSet(q);if(!h){$("#pl-t").textContent=`Non copiato: ${q.label}`;marks();if(i+1<QUEUE.length)setTimeout(()=>{if(QI===i)playAt(i+1)},1200);return}}if(CUR_URL)URL.revokeObjectURL(CUR_URL);CUR_URL=URL.createObjectURL(await h.getFile());AUD.src=CUR_URL;AUD.play().catch(()=>{});marks()}
 AUD.onended=()=>{if(QI+1<QUEUE.length)playAt(QI+1)};
+/* che cosa sta suonando: titolo, chi canta, disco; clic sul titolo = scheda della canzone */
+function nowTrack(q){if(!q||!q.c||q.n==null)return null;let d=BY[q.c];if(!d)return null;const dd=d.copyOf||d;const t=dd.tracks.find(x=>String(x.n)===String(q.n));return t?{d:dd,t}:null}
+function nowSet(q){const el=$("#pl-t");if(!el)return;const x=nowTrack(q);
+  if(!x){el.textContent=q.label;el.style.cursor="";return}
+  const {d,t}=x;const sing=t.perfL.filter(p=>/τραγο|φωνή|απαγγ/i.test(p.role||"")).map(p=>p.name);const who=(sing.length?sing:t.perfL.map(p=>p.name)).slice(0,2).join(", ")||d.artist||"";
+  el.textContent=`${t.title}${who?" — "+who:""} · ${d.title}`;el.style.cursor="pointer";if($("#pl-info"))nowInfo(true)}
+function nowInfo(refresh){let box=$("#pl-info");if(box&&!refresh){box.remove();return}
+  const x=nowTrack(QUEUE[QI]);if(!x){box&&box.remove();return}
+  const {d,t}=x;const n=TR.filter(y=>y.sk===t.sk&&!y.d.copyOf).length;
+  if(!box){box=document.createElement("div");box.id="pl-info";document.body.appendChild(box)}
+  box.innerHTML=`<button type="button" class="plx" title="Chiudi">✕</button><b class="plt">${esc(t.title)}</b>${t.tr?` <i>${esc(t.tr)}</i>`:""} ${tBadge(t)}
+  <p><a href="#" data-disc="${esc(d.code)}">${esc(d.title)}</a> <small>(${esc(d.code)}${d.year?" · "+esc(d.year):""})</small>${d.artist?`<br><small>${esc(d.artist)}</small>`:""}</p>
+  ${t.perfL.length?`<p>${t.perfL.map(p=>mlink(p.name)+(p.role?` <span class="role">${esc(p.role)}</span>`:"")).join(", ")}</p>`:""}
+  ${t.mus||t.lyr?`<p>${t.mus?`Musica: ${mlinks(t.mus)}`:""}${t.lyr?`${t.mus?" · ":""}Testo: ${mlinks(t.lyr)}`:""}</p>`:""}
+  ${t.tipo?`<p><small>${esc(t.tipo)}</small></p>`:""}${t.note?`<p class="tnote">${esc(t.note)}</p>`:""}
+  <p><small>${n>1?`${n} versioni nei tuoi dischi · <a href="#" data-q="${esc(t.title)}">vedile tutte</a>`:"Solo questa versione nei tuoi dischi"}</small></p>`;
+  box.querySelector(".plx").onclick=()=>box.remove()}
+{const st=document.createElement("style");st.textContent=`#pl-info{position:fixed;right:14px;bottom:64px;z-index:100;width:min(440px,calc(100vw - 28px));max-height:55vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.18);font-size:.92rem}#pl-info p{margin:8px 0}#pl-info .plt{font-size:1.05rem}#pl-info .plx{float:right;border:0;background:var(--cobalt-soft);color:var(--cobalt);border-radius:8px;padding:2px 8px;cursor:pointer;font:inherit}#pl-t[style*=pointer]:hover{text-decoration:underline}`;document.head.appendChild(st)}
 function marks(){document.querySelectorAll(".tplay").forEach(b=>{const on=$("#player")&&QUEUE[QI]&&b.dataset.k===QUEUE[QI].k;b.classList.toggle("on",!!on);b.textContent=on?"♪":"▶"})}
 async function attachPlayer(d){
   if(!window.showDirectoryPicker||!copiable(d))return;
@@ -562,7 +587,7 @@ async function attachPlayer(d){
   let files;try{files=await filesOf(d.code)}catch(e){files=null}
   if(!files||!files.length){box.innerHTML=`<small>Questo CD non è ancora stato copiato.</small> <button class="sec" style="padding:4px 10px">Cambia cartella</button>`;box.querySelector("button").onclick=async()=>{if(await mdirPick())openDisc(d.code)};return}
   const lab=(n,i)=>n.replace(/\.[^.]+$/,"").replace(/^\d+\s*/,"")||`Traccia ${i+1}`;
-  const q=files.map(([n,h],i)=>({h,k:d.code+"#"+i,label:`${lab(n,i)} — ${d.title}`}));
+  const same=files.length===d.tracks.length;const q=files.map(([n,h],i)=>({h,k:d.code+"#"+i,c:d.code,n:same?d.tracks[i].n:null,label:`${lab(n,i)} — ${d.title}`}));
   box.innerHTML=`<button>▶ Ascolta il disco</button><small>${files.length} brani copiati</small>`;
   box.querySelector("button").onclick=()=>{QUEUE=q;playAt(0)};
   const lis=[...ol.children];
