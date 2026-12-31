@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Dividi i vinili in brani</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="icona-192.png">
+<style>
+:root{--ink:#1b2340;--muted:#5d6580;--line:#d9dce6;--blue:#2c4aa8;--soft:#e3e8f7;--ok:#2f7d3a;--bad:#b3261e;--warn:#9a6a00}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:17px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#f3f4f7}
+main{max-width:1080px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:0 0 10px}
+p.lead{color:var(--muted);margin:0 0 20px}
+.box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0 0 16px}
+details summary{cursor:pointer;font-weight:600}ol.how{margin:8px 0 0;padding-left:22px}ol.how li{margin:5px 0}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:11px 18px;background:var(--blue);color:#fff;cursor:pointer}
+button[disabled]{opacity:.45;cursor:default}
+button.sec{background:var(--soft);color:var(--blue)}button.s{padding:4px 10px;font-size:15px;border-radius:8px}
+input[type=search],select,input[type=number]{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:inherit}
+input[type=search]{width:100%}select,input[type=number]{padding:5px 8px}
+:focus-visible{outline:3px solid #8ea4e6;outline-offset:2px}
+#res button{display:block;width:100%;text-align:left;background:none;color:inherit;font-weight:400;border-bottom:1px solid var(--line);border-radius:0;padding:9px 6px}#res button:hover{background:var(--soft)}
+.disc{display:flex;gap:14px;align-items:center}.disc img{width:72px;height:72px;object-fit:cover;border-radius:6px}.disc b{display:block;font-size:19px}.disc small,.note{color:var(--muted)}
+.side header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px}.side header b{font-size:18px}.side header .r{margin-left:auto}
+canvas{width:100%;height:130px;display:block;background:#f7f8fc;border:1px solid var(--line);border-radius:8px;cursor:pointer;touch-action:none}
+table{width:100%;border-collapse:collapse;font-size:16px;margin-top:10px}th{text-align:left;font-size:14px;color:var(--muted);font-weight:600}
+td,th{padding:6px 8px;border-top:1px solid #eef0f5;vertical-align:middle}td.n,td.t{font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.w td{background:#fff7e6}.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+#status{margin:12px 0 0;font-weight:600}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+</style>
+</head>
+<body>
+<main>
+<h1>Dividi i vinili in brani</h1>
+<p class="lead">Prende la registrazione di un disco, trova le pause e salva un file FLAC per ogni brano, con titoli e copertina del tuo catalogo.</p>
+
+<div class="box"><details><summary>Come si usa</summary>
+<ol class="how">
+<li>In Audacity registra <b>un lato intero</b>, dalla puntina che scende alla fine. Il volume non deve mai diventare rosso.</li>
+<li><b>File → Esporta audio</b>, formato <b>WAV, 16 bit, stereo</b>. Chiamalo per esempio <code>E162 A</code>. Poi fai lo stesso con l'altro lato.</li>
+<li>Qui sotto scegli il disco e poi le registrazioni, nell'ordine: lato A, lato B…</li>
+<li>Controlla i tagli: <b>▶ Inizio</b> deve cominciare con la prima nota, <b>▶ Fine</b> deve finire quando il brano è finito. Se no, sposta la riga nel disegno o usa − e +.</li>
+<li>Premi <b>«Salva i brani»</b> e scegli la cartella dell'archivio. Il programma crea da solo la cartella del disco.</li>
+</ol>
+<p class="note" style="margin:10px 0 0">Le registrazioni originali non vengono mai toccate: tienile finché non hai ascoltato i brani. Funziona con Chrome o Edge sul computer.</p>
+</details></div>
+
+<div class="box"><h2>1. Il disco</h2>
+<div id="find"><input type="search" id="q" placeholder="Codice, titolo o cantante" aria-label="Cerca il disco" disabled><div id="res"></div></div>
+<div id="disc" hidden></div></div>
+
+<div class="box" id="b2" hidden><h2>2. Le registrazioni</h2>
+<div class="row"><button id="add">Scegli i file WAV</button><button id="clear" class="sec" hidden>Togli tutte</button><span class="note">Lato A, lato B… Puoi anche fare un lato solo e l'altro un'altra volta.</span></div>
+<input type="file" id="file" multiple accept=".wav,.flac,.mp3,.m4a,audio/*" hidden></div>
+
+<div id="sides"></div>
+
+<div class="box" id="b3" hidden><h2>3. Salva</h2>
+<label class="row" style="margin-bottom:12px"><input type="checkbox" id="norm"> Alza il volume se la registrazione è bassa (uguale per tutto il disco)</label>
+<button id="save">Salva i brani</button></div>
+<div id="status" role="status">Carico il catalogo…</div>
+</main>
+<script id="wk" type="text/plain">
+/* ---------- lavoro pesante, fuori dalla pagina ---------- */
+let S=null; // {n,sr,read(a,b)->[Float32Array L,R] in unità a 16 bit}
+async function openWav(f){
+  const h=new DataView(await f.slice(0,Math.min(f.size,1<<20)).arrayBuffer());const id=o=>String.fromCharCode(h.getUint8(o),h.getUint8(o+1),h.getUint8(o+2),h.getUint8(o+3));
+  if(!/RIFF|RF64/.test(id(0))||id(8)!=="WAVE")throw new Error("Il file non è un WAV valido.");
+  let p=12,fmt=null,data=null,big=0;
+  while(p+8<=h.byteLength){const k=id(p);let L=h.getUint32(p+4,true);
+    if(k==="ds64")big=Number(h.getBigUint64(p+16,true));
+    if(k==="fmt "){let t=h.getUint16(p+8,true);if(t===65534)t=h.getUint16(p+32,true);fmt={t,ch:h.getUint16(p+10,true),sr:h.getUint32(p+12,true),bits:h.getUint16(p+22,true)}}
+    if(k==="data"){if(L===0xFFFFFFFF||L===0)L=big||f.size-p-8;data={o:p+8,L:Math.min(L,f.size-p-8)};break}
+    p+=8+L+(L&1)}
+  if(!fmt||!data)throw new Error("Nel WAV non trovo l'audio.");
+  if(!((fmt.t===1&&[16,24,32].includes(fmt.bits))||(fmt.t===3&&fmt.bits===32)))throw new Error("Tipo di WAV non previsto: in Audacity esporta in WAV a 16 bit.");
+  const B=fmt.bits/8,fr=B*fmt.ch,n=Math.floor(data.L/fr);
+  return{n,sr:fmt.sr,read:async(a,b)=>{const ab=await f.slice(data.o+a*fr,data.o+b*fr).arrayBuffer(),m=b-a,out=[];
+    let g;if(fmt.t===3){const x=new Float32Array(ab);g=i=>x[i]*32768}else if(fmt.bits===16){const x=new Int16Array(ab);g=i=>x[i]}
+    else if(fmt.bits===32){const x=new Int32Array(ab);g=i=>x[i]/65536}else{const x=new Uint8Array(ab);g=i=>((x[i*3]|x[i*3+1]<<8|x[i*3+2]<<16)<<8>>8)/256}
+    for(let c=0;c<2;c++){const y=new Float32Array(m),cc=Math.min(c,fmt.ch-1);for(let i=0,j=cc;i<m;i++,j+=fmt.ch)y[i]=g(j);out.push(y)}return out}}
+}
+/* livello ogni 50 ms (senza i bassi del motore) e picco per il disegno */
+async function scan(){
+  const sr=S.sr,w=Math.round(sr*.05),N=Math.floor(S.n/w),lev=new Float32Array(N),pk=new Float32Array(N);let lp=0,peak=0,clip=0,run=0;const a=1-Math.exp(-2*Math.PI*200/sr);
+  const CH=w*400;
+  for(let s=0;s<N*w;s+=CH){const e=Math.min(N*w,s+CH),[L,R]=await S.read(s,e);
+    for(let i=0;i<e-s;){let q=0,p=0;const W=(s+i)/w;for(let k=0;k<w;k++,i++){const l=L[i],r=R[i],m=(l+r)*.5;lp+=a*(m-lp);const y=m-lp,d=(l-r)*.5;q+=y*y+d*d;const z=Math.max(Math.abs(l),Math.abs(r));if(z>p)p=z;if(z>=32700){if(++run===4)clip++}else run=0}
+      lev[W]=10*Math.log10(q/w/1073741824+1e-10);pk[W]=p/32768;if(p>peak)peak=p}
+    postMessage({p:e/(N*w)})}
+  return{lev,pk,peak:peak/32768,clip,sr,dur:S.n/sr}
+}
+/* ---------- FLAC ---------- */
+const C8=new Uint8Array(256),C16=new Uint16Array(256);for(let i=0;i<256;i++){let c=i,d=i<<8;for(let k=0;k<8;k++){c=c&128?(c<<1^7)&255:c<<1&255;d=d&32768?(d<<1^0x8005)&65535:d<<1&65535}C8[i]=c;C16[i]=d}
+let O=new Uint8Array(1<<22),op=0,acc=0,nb=0;
+function put(v,n){ // n<=24
+  if(n>16){put(v>>>16&((1<<n-16)-1),n-16);n=16;v&=65535}
+  acc=(acc<<n|(v&((1<<n)-1)))>>>0;nb+=n;while(nb>=8){nb-=8;O[op++]=acc>>>nb&255}acc&=(1<<nb)-1}
+function room(k){if(op+k>O.length){const x=new Uint8Array(Math.max(O.length*2,op+k));x.set(O.subarray(0,op));O=x}}
+function best(x,n){ // ordine migliore del predittore fisso
+  if(n<64)return[0,Infinity];let s=[0,0,0,0,0],a=0,b=0,c=0,d=0;for(let i=0;i<n;i++){const e0=x[i],e1=e0-a,e2=e1-b,e3=e2-c,e4=e3-d;a=e0;b=e1;c=e2;d=e3;if(i>3){s[0]+=Math.abs(e0);s[1]+=Math.abs(e1);s[2]+=Math.abs(e2);s[3]+=Math.abs(e3);s[4]+=Math.abs(e4)}}
+  let o=0;for(let i=1;i<5;i++)if(s[i]<s[o])o=i;return[o,s[o]]}
+const RES=new Int32Array(4096);
+function sub(x,n,o,bps){
+  put(8|o,7);put(0,1);for(let i=0;i<o;i++)put(x[i],bps);
+  for(let i=o;i<n;i++){const v=o===0?x[i]:o===1?x[i]-x[i-1]:o===2?x[i]-2*x[i-1]+x[i-2]:o===3?x[i]-3*x[i-1]+3*x[i-2]-x[i-3]:x[i]-4*x[i-1]+6*x[i-2]-4*x[i-3]+x[i-4];RES[i]=v<0?-2*v-1:2*v}
+  const po=n===4096?4:0,ps=n>>po;put(0,2);put(po,4);
+  for(let q=0;q<1<<po;q++){const a=q?q*ps:o,b=(q+1)*ps;let s=0;for(let i=a;i<b;i++)s+=RES[i];const m=s/Math.max(1,b-a);let k=0;while(k<14&&(1<<k+1)*.72<m)k++;put(k,4);
+    for(let i=a;i<b;i++){const v=RES[i];let u=v>>>k;while(u>=16){put(0,16);u-=16}put(1,u+1);if(k)put(v&(1<<k)-1,k)}}
+}
+async function flac(a,b,gain){
+  const n=b-a,sr=S.sr,fd=Math.round(sr*.015);op=0;acc=0;nb=0;room(1<<20);
+  const L=new Int32Array(4096),R=new Int32Array(4096),M=new Int32Array(4096),D=new Int32Array(4096);let fn=0,mn=1e9,mx=0;const CH=4096*64;
+  const cl=v=>{v=Math.round(v);return v>32767?32767:v<-32768?-32768:v};
+  for(let s=0;s<n;s+=CH){const e=Math.min(n,s+CH),[l,r]=await S.read(a+s,a+e);
+    for(let z=0;z<e-s;z+=4096){const bs=Math.min(4096,e-s-z);
+      for(let i=0;i<bs;i++){const t=s+z+i;let g=gain;if(t<fd)g*=t/fd;else if(t>n-fd)g*=(n-t)/fd;const x=cl(l[z+i]*g),y=cl(r[z+i]*g);L[i]=x;R[i]=y;M[i]=x+y>>1;D[i]=x-y}
+      room(1<<17);const f0=op,full=bs===4096;const bl=best(L,bs),br=best(R,bs),bm=best(M,bs),bd=best(D,bs),ms=bm[1]+bd[1]<bl[1]+br[1];
+      put(0xFFF8,16);put(full?12:7,4);put(0,4);put(ms?10:1,4);put(4,3);put(0,1);
+      if(fn<128)put(fn,8);else if(fn<2048){put(192|fn>>6,8);put(128|fn&63,8)}else if(fn<65536){put(224|fn>>12,8);put(128|fn>>6&63,8);put(128|fn&63,8)}else{put(240|fn>>18,8);put(128|fn>>12&63,8);put(128|fn>>6&63,8);put(128|fn&63,8)}
+      if(!full)put(bs-1,16);let c=0;for(let i=f0;i<op;i++)c=C8[c^O[i]];put(c,8);
+      if(ms){sub(M,bs,bm[0],16);sub(D,bs,bd[0],17)}else{sub(L,bs,bl[0],16);sub(R,bs,br[0],16)}
+      if(nb)put(0,8-nb);c=0;for(let i=f0;i<op;i++)c=(c<<8&65535)^C16[c>>8^O[i]];put(c,16);fn++;mn=Math.min(mn,op-f0);mx=Math.max(mx,op-f0)}}
+  const out=new Uint8Array(42+op);out.set([0x66,0x4C,0x61,0x43,0x80,0,0,34,16,0,16,0,mn>>16,mn>>8&255,mn&255,mx>>16,mx>>8&255,mx&255,sr>>12,sr>>4&255,(sr&15)<<4|1<<1,15<<4|Math.floor(n/4294967296)&15,n>>>24,n>>>16&255,n>>>8&255,n&255]);
+  out.set(O.subarray(0,op),42);return out}
+onmessage=async e=>{const m=e.data;try{
+  if(m.open){if(m.pcm){const x=m.pcm;S={n:m.n,sr:m.sr,read:async(a,b)=>x.map(c=>c.subarray(a,b))}}else S=await openWav(m.open);const r=await scan();postMessage({ok:r},[r.lev.buffer,r.pk.buffer])}
+  else{const r=await flac(Math.max(0,Math.round(m.a*S.sr)),Math.min(S.n,Math.round(m.b*S.sr)),m.gain);postMessage({ok:r},[r.buffer])}
+}catch(x){postMessage({err:x.message||String(x)})}};
+</script>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const say=(t,c)=>{$("#status").className=c||"";$("#status").textContent=t};
+const mmss=s=>{s=Math.max(0,Math.round(s));return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`};
+const secs=t=>{const p=String(t||"").split(":").map(Number);return p.length>1&&!p.some(isNaN)?p.reduce((a,b)=>a*60+b,0):0};
+let D=[],T={},IDX={},R=null,TR=[],COV=null,SD=[],BUSY=false;
+const AUD=new Audio();let PS=null,PSTOP=null;
+const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ς/g,"σ");
+(async()=>{try{
+  const [dj,ij]=await Promise.all([fetch("dischi.json").then(r=>r.json()),fetch("copertine/idx.json").then(r=>r.json())]);
+  D=dj.d;T=dj.t;IDX=ij;D.forEach(r=>r.s=norm([r[0],r[6],r[7]].join(" ")));
+  if(!window.showDirectoryPicker)return say("Questo browser non può salvare nelle cartelle: apri la pagina con Chrome o Edge sul computer.","bad");
+  $("#q").disabled=false;say(`Catalogo pronto (${D.length} dischi, aggiornato al ${dj.date||"?"}).`);$("#q").focus();
+}catch(e){say("Non riesco a caricare il catalogo: "+e.message,"bad")}})();
+$("#q").oninput=()=>{const w=norm($("#q").value).split(/\s+/).filter(Boolean),box=$("#res");box.innerHTML="";if(!w.length)return;
+  const v=r=>/^(cd|dvd|libro)/i.test(r[16])?1:0,ex=r=>r[0].toLowerCase()===w[0]?0:1;
+  const l=D.filter(r=>w.every(x=>r.s.includes(x))).sort((a,b)=>ex(a)-ex(b)||v(a)-v(b)).slice(0,12);
+  if(!l.length)box.innerHTML='<p class="note">Nessun disco trovato.</p>';
+  l.forEach(r=>{const b=document.createElement("button");b.innerHTML=`<b>${esc(r[6])}</b> — ${esc(r[7])} <span class="note">(${esc(r[0])} · ${esc(r[16])})</span>`;b.onclick=()=>choose(r);box.appendChild(b)})};
+async function cover(code){for(const k of [code,code.split("_")[0],code.replace(/B$/,""),code.split("_")[0].replace(/B$/,"")]){const n=IDX[k];if(n==null)continue;try{const v=(await fetch(`copertine/cov_${n}.json`).then(r=>r.json()))[k];if(v)return String(v).split(",").pop()}catch(e){}}return null}
+async function choose(r){
+  R=r;TR=(T[r[0]]||[]).filter(t=>t[1]);COV=null;$("#find").hidden=true;$("#disc").hidden=false;$("#b2").hidden=false;
+  const has=TR.length;
+  $("#disc").innerHTML=`<div class="disc"><img alt="" hidden><div><b>${esc(r[6])}</b><small>${esc(r[7])} · ${esc(r[0])} · ${esc(r[16])} · ${has?has+" brani":'<span class="warn">senza elenco dei brani</span>'}</small></div><button class="sec s" style="margin-left:auto">Cambia disco</button></div>${has?"":'<p>Quanti brani ci sono in tutto? <input type="number" id="nt" min="1" max="60" value="12"></p>'}`;
+  $("#disc button").onclick=()=>{if(BUSY)return;R=null;clear();$("#disc").hidden=$("#b2").hidden=true;$("#find").hidden=false;$("#q").value="";$("#res").innerHTML="";$("#q").focus();say("Scegli il disco.")};
+  if(!has){const mk=()=>{TR=[...Array(Math.max(1,+$("#nt").value||1))].map((_,i)=>[String(i+1),`Brano ${i+1}`,"","","","","","",""])};mk();$("#nt").onchange=()=>{mk();if(SD.length)assign()}}
+  say("Adesso scegli le registrazioni.");
+  const c=await cover(r[0]);if(R!==r)return;COV=c;if(c){const i=$("#disc img");i.src="data:image/jpeg;base64,"+c;i.hidden=false}
+}
+function clear(){AUD.pause();SD.forEach(s=>{s.w.terminate();URL.revokeObjectURL(s.url)});SD=[];$("#sides").innerHTML="";$("#b3").hidden=true;$("#clear").hidden=true}
+$("#clear").onclick=()=>{if(!BUSY){clear();say("Scegli le registrazioni.")}};
+$("#add").onclick=()=>$("#file").click();
+$("#file").onchange=async e=>{const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));e.target.value="";if(!fs.length||BUSY)return;busy(true);let bad="";
+  for(const f of fs){try{SD.push(await load(f))}catch(x){bad+=` «${f.name}»: ${x.message}`}}
+  busy(false);if(SD.length)assign();if(bad)say("Non riesco a leggere"+bad,"bad")};
+const busy=b=>{BUSY=b;["#add","#save","#clear"].forEach(s=>$(s).disabled=b)};
+const WURL=URL.createObjectURL(new Blob([$("#wk").textContent],{type:"text/javascript"}));
+const ask=(w,m,tr,on)=>new Promise((ok,no)=>{w.onmessage=e=>{if(e.data.p!==undefined)return on&&on(e.data.p);e.data.err?no(new Error(e.data.err)):ok(e.data.ok)};w.onerror=e=>no(new Error(e.message||"errore"));w.postMessage(m,tr||[])});
+async function load(f){
+  say(`Leggo «${f.name}»…`);const w=new Worker(WURL),on=p=>say(`Ascolto «${f.name}»… ${Math.round(p*100)}%`);let r;
+  try{const h=new Uint8Array(await f.slice(0,64).arrayBuffer()),id=String.fromCharCode(...h.slice(0,4));
+    if(/RIFF|RF64/.test(id))r=await ask(w,{open:f},[],on);
+    else{let sr=44100;if(id==="fLaC")sr=h[18]<<12|h[19]<<4|h[20]>>4;const a=await new OfflineAudioContext(2,1,sr).decodeAudioData(await f.arrayBuffer());
+      const pcm=[0,1].map(c=>{const x=a.getChannelData(Math.min(c,a.numberOfChannels-1)),y=new Float32Array(x.length);for(let i=0;i<x.length;i++)y[i]=x[i]*32768;return y});
+      r=await ask(w,{open:1,pcm,n:a.length,sr},pcm.map(x=>x.buffer),on)}
+  }catch(x){w.terminate();throw id0(x)}
+  return Object.assign(prep(r),{f,w,url:URL.createObjectURL(f)})}
+const id0=x=>/decode/i.test(x.message)?new Error("tipo di file non riconosciuto; in Audacity esporta in WAV."):x;
+/* ---------- dove tagliare ---------- */
+const Q=.05;
+function prep(s){ // s: risultato della lettura; prepara livelli morbidi, inizio, fine e punti possibili
+  const L=s.lev,n=L.length,sm=w=>{const o=new Float32Array(n),h=w>>1;let a=0;const P=Float32Array.from(L,v=>Math.pow(10,v/20));let c=0;for(let i=0;i<Math.min(h,n);i++){a+=P[i];c++}for(let i=0;i<n;i++){if(i+h<n){a+=P[i+h];c++}if(i-h-1>=0){a-=P[i-h-1];c--}o[i]=20*Math.log10(Math.max(1e-6,a/c))}return o};
+  const A=sm(16),srt=[...A.subarray(Math.floor(n*.08),Math.ceil(n*.92))].sort((x,y)=>x-y);
+  const G=srt[Math.floor(srt.length*.002)]??-60,M=srt[srt.length>>1]??-20;
+  const thr=Math.min(Math.max(G+6,M-35),M-10);s.thr=thr;s.G=G;
+  const on=(i,d)=>{let k=0;for(let j=0;j<30;j++)if((L[i+j*d]??-99)>thr)k++;return k>=20};
+  let a=0;while(a<n-30&&!(L[a]>thr&&on(a,1)))a++;if(a>=n-30)a=0;let b=n-1;while(b>a&&!(L[b]>thr&&on(b,-1)))b--;if(b<=a)b=n-1;
+  s.a=Math.max(0,a*Q-.5);s.b=Math.min(s.dur,b*Q+2);
+  const C=[];for(let i=a+100;i<b-100;i++){let ok=true;for(let j=1;j<=70&&ok;j++)if(A[i-j]<A[i]||A[i+j]<=A[i])ok=false;if(!ok)continue;
+    let k=i;while(k<i+160&&k<b&&!(L[k]>thr&&L[k+1]>thr))k++;if(k>=i+160)k=i;C.push({t:Math.max(i*Q,k*Q-.3),c:Math.max(0,A[i]-G)})}
+  s.C=C;return s}
+/* n brani, durate attese (secondi o 0): sceglie i tagli meno costosi */
+function solve(s,n,exp){
+  const P=[{t:s.a,c:0},...s.C,{t:s.b,c:0}],m=P.length,pen=(i,j,k)=>{const d=P[j].t-P[i].t;if(d<15)return 1e6;const x=exp[k];return x?Math.min(40,Math.abs(d-x)*.8):Math.max(0,75-d)*.25};
+  let D=P.map((p,j)=>j?pen(0,j,0)+(j<m-1?p.c:0):1e9),W=[];
+  for(let k=1;k<n;k++){const E=new Array(m).fill(1e9),w=new Array(m).fill(0);for(let j=k+1;j<m;j++)for(let i=k;i<j;i++){if(i===m-1)continue;const v=D[i]+pen(i,j,k)+(j<m-1?P[j].c:0);if(v<E[j]){E[j]=v;w[j]=i}}W.push(w);D=E}
+  const cost=D[m-1];if(cost>=1e6){const st=(s.b-s.a)/n;return{cost:1e6+n,t:[...Array(n+1)].map((_,i)=>s.a+i*st),c:Array(n+1).fill(99)}}
+  const t=[s.b],c=[0];let j=m-1;for(let k=n-2;k>=0;k--){j=W[k][j];t.unshift(P[j].t);c.unshift(P[j].c)}t.unshift(s.a);c.unshift(0);return{cost,t,c}}
+/* quanti brani per ogni registrazione */
+const isB=s=>/[\s_-]B$/i.test(s.f.name.replace(/\.[^.]+$/,""));
+function share(sides,exp){
+  const N=exp.length,F=sides.length;
+  if(F===1){const s=sides[0],len=s.b-s.a;if(N<2)return[N];
+    if(exp.every(Boolean)){const e=isB(s)?[...exp].reverse():exp;let q=0,b=[1e9,N];e.forEach((x,i)=>{q+=x+1.5;const v=Math.abs(q-len);if(v<b[0])b=[v,i+1]});return[b[1]]}
+    if(len/N>=125)return[N];
+    let b=[1e18,N];const h=N/2;for(let k=Math.max(1,Math.floor(h-1.5));k<=Math.min(N,Math.ceil(h+1.5));k++){const v=solve(s,k,Array(k).fill(0)).cost+Math.abs(k-h)*2;if(v<b[0])b=[v,k]}return[b[1]]}
+  if(N<F)return sides.map((_,i)=>i<N?1:0);
+  let best=[1e18,null];const memo={},co=(f,a,k)=>memo[[f,a,k]]??=solve(sides[f],k,exp.slice(a,a+k)).cost;
+  const go=(f,a,sum,r)=>{if(sum>=best[0])return;if(f===F-1){const v=sum+co(f,a,N-a);if(v<best[0])best=[v,[...r,N-a]];return}for(let k=1;k<=N-a-(F-1-f);k++)go(f+1,a+k,sum+co(f,a,k)+Math.abs(k-N/F)*.6,[...r,k])};go(0,0,0,[]);
+  return best[1]||sides.map((_,i)=>Math.floor((i+1)*N/F)-Math.floor(i*N/F))}
+/* fine vera del brano: toglie i silenzi lunghi */
+function realEnd(s,a,b){let i=Math.min(s.lev.length-1,Math.floor(b/Q)-1),k=i;while(k>a/Q&&!(s.lev[k]>s.thr&&s.lev[k-1]>s.thr&&s.lev[k-4]>s.thr))k--;return (i-k)*Q>6?k*Q+2.5:b}
+
+/* ---------- brani e registrazioni ---------- */
+function assign(){let k;
+  const side=TR.map(t=>(String(t[8]).match(/lato ([A-H])\b/i)||[])[1]?.toUpperCase());
+  if(side.every(Boolean)){const u=[...new Set(side)];if(u.length===SD.length)k=u.map(x=>side.filter(y=>y===x).length);else if(SD.length===1&&SD[0].dur<1900){const m=(SD[0].f.name.replace(/\.[^.]+$/,"").match(/[\s_-]([A-H])$/i)||[])[1]?.toUpperCase();if(m&&side.includes(m)){SD[0].from=side.indexOf(m);SD[0].n=side.filter(y=>y===m).length;return cutAll()}k=null}}
+  k=k||share(SD,TR.map(t=>secs(t[4])));let a=0;SD.forEach((s,i)=>{s.from=Math.min(a,TR.length-1);s.n=Math.max(1,k[i]);a+=k[i]});
+  if(SD.length===1&&k[0]<TR.length&&isB(SD[0]))SD[0].from=TR.length-k[0];
+  cutAll()}
+function cutOne(s){const x=solve(s,s.n,TR.slice(s.from,s.from+s.n).map(t=>secs(t[4])));s.t=x.t;s.c=x.c;s.moved=Array(s.n+1).fill(false)}
+function cutAll(){SD.forEach(cutOne);draw();const w=SD.reduce((a,s)=>a+[...Array(s.n)].filter((_,i)=>doubt(s,i)).length,0);
+  say(w?`Trovati i tagli. ${w===1?"Un brano è segnato":w+" brani sono segnati"} in giallo: ascolta inizio e fine.`:"Trovati i tagli. Ascolta qualche inizio e qualche fine, poi salva.")}
+function doubt(s,i){const e=secs(TR[s.from+i][4]),d=realEnd(s,s.t[i],s.t[i+1])-s.t[i];if(e&&Math.abs(d-e)>12)return "durata diversa dal catalogo";if(i&&!s.moved[i]&&s.c[i]>9)return "pausa poco chiara";if(d<45&&!e)return "molto corto";return ""}
+function draw(){$("#sides").innerHTML="";$("#clear").hidden=false;$("#b3").hidden=false;SD.forEach((s,k)=>{
+  const el=document.createElement("section");el.className="box side";s.el=el;
+  const opt=(v,a)=>[...Array(TR.length)].map((_,i)=>`<option value="${i}"${i===v?" selected":""}${i<a?" disabled":""}>${i+1}</option>`).join("");
+  el.innerHTML=`<header><b>Registrazione ${k+1}</b><span class="note">${esc(s.f.name)} · ${mmss(s.dur)}</span><span class="r">Brani dal <select class="f" aria-label="Primo brano">${opt(s.from,0)}</select> al <select class="l" aria-label="Ultimo brano">${opt(s.from+s.n-1,s.from)}</select></span></header>
+   ${s.clip>20?'<p class="bad" style="margin:0 0 10px">⚠ La registrazione è troppo forte e in alcuni punti distorce: conviene rifarla con il volume più basso.</p>':s.peak<.12?'<p class="warn" style="margin:0 0 10px">La registrazione è molto bassa: se puoi, rifalla con il volume più alto.</p>':""}
+   <canvas title="Clicca per ascoltare da un punto; trascina una riga per spostare un taglio"></canvas><table><thead><tr><th></th><th>Titolo</th><th>Dura</th><th>Ascolta</th><th>Sposta l'inizio</th></tr></thead><tbody></tbody></table><div class="row" style="margin-top:8px"><span>Fine dell'ultimo brano:</span><button class="sec s" data-m="${s.n},-1">− 1 s</button><button class="sec s" data-m="${s.n},1">+ 1 s</button></div>`;
+  $("#sides").appendChild(el);
+  const ch=()=>{const a=+el.querySelector(".f").value,b=Math.max(a,+el.querySelector(".l").value);s.from=a;s.n=b-a+1;cutOne(s);draw()};el.querySelectorAll("select").forEach(x=>x.onchange=ch);
+  el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.m){const [i,d]=b.dataset.m.split(",").map(Number);move(s,i,s.t[i]+d);rows(s);wave(s);if(i<s.n)play(s,s.t[i],s.t[i]+5)}
+    if(b.dataset.p){const i=+b.dataset.p;play(s,s.t[i],s.t[i]+8)}if(b.dataset.e){const i=+b.dataset.e,z=realEnd(s,s.t[i],s.t[i+1]);play(s,Math.max(s.t[i],z-6),z)}if(b.dataset.x)AUD.pause()});
+  const cv=el.querySelector("canvas");let dr=-1;const tm=e=>{const q=cv.getBoundingClientRect();return Math.min(1,Math.max(0,(e.clientX-q.left)/q.width))*s.dur};
+  const near=e=>{const t=tm(e),px=s.dur/cv.getBoundingClientRect().width;let b=-1,m=8*px;s.t.forEach((x,i)=>{if(Math.abs(x-t)<m){m=Math.abs(x-t);b=i}});return b};
+  cv.onpointerdown=e=>{dr=near(e);if(dr>=0){cv.setPointerCapture(e.pointerId);AUD.pause()}else play(s,tm(e))};
+  cv.onpointermove=e=>{if(dr>=0){move(s,dr,tm(e));wave(s)}else cv.style.cursor=near(e)>=0?"ew-resize":"pointer"};
+  cv.onpointerup=()=>{if(dr>=0){rows(s);if(dr<s.n)play(s,s.t[dr],s.t[dr]+5)}dr=-1};
+  rows(s);wave(s)})}
+function move(s,i,t){s.t[i]=Math.min((s.t[i+1]??s.dur+1)-1,Math.max((s.t[i-1]??-1)+1,Math.max(0,Math.min(s.dur,t))));s.moved[i]=true}
+function rows(s){s.el.querySelector("tbody").innerHTML=[...Array(s.n)].map((_,i)=>{const t=TR[s.from+i],w=doubt(s,i),d=realEnd(s,s.t[i],s.t[i+1])-s.t[i];
+  return `<tr${w?' class="w"':""}><td class="n">${s.from+i+1}</td><td>${esc(t[1])}${w?`<br><small class="warn">${w}</small>`:""}</td><td class="t">${mmss(d)}${t[4]?` <small class="note">(${esc(t[4])})</small>`:""}</td><td class="t"><button class="sec s" data-p="${i}">▶ Inizio</button> <button class="sec s" data-e="${i}">▶ Fine</button> <button class="sec s" data-x="1" aria-label="Ferma">■</button></td><td class="t"><button class="sec s" data-m="${i},-1">− 1 s</button> <button class="sec s" data-m="${i},-0.2" aria-label="Indietro di due decimi">−</button> <button class="sec s" data-m="${i},0.2" aria-label="Avanti di due decimi">+</button> <button class="sec s" data-m="${i},1">+ 1 s</button></td></tr>`}).join("")}
+function wave(s){const c=s.el.querySelector("canvas"),W=c.width=Math.round(c.clientWidth*devicePixelRatio)||1000,H=c.height=Math.round(130*devicePixelRatio),g=c.getContext("2d"),n=s.pk.length,mx=Math.max(.05,s.peak);
+  for(let i=0;i<s.n;i++){if(i%2){g.fillStyle="#e9edf9";const a=s.t[i]/s.dur*W;g.fillRect(a,0,s.t[i+1]/s.dur*W-a,H)}}
+  g.fillStyle="#7d8fc9";for(let x=0;x<W;x++){let p=0;for(let i=Math.floor(x/W*n),e=Math.max(i+1,Math.floor((x+1)/W*n));i<e;i++)if(s.pk[i]>p)p=s.pk[i];const h=p/mx*H*.86;g.fillRect(x,(H-h)/2,1,Math.max(1,h))}
+  g.font=`600 ${14*devicePixelRatio}px "Segoe UI",sans-serif`;s.t.forEach((t,i)=>{const x=t/s.dur*W;g.fillStyle="#b3261e";g.fillRect(x-devicePixelRatio,0,2*devicePixelRatio,H);if(i<s.n){g.fillStyle="#1b2340";g.fillText(s.from+i+1,x+5*devicePixelRatio,16*devicePixelRatio)}});
+  if(PS===s){g.fillStyle="#2f7d3a";g.fillRect(AUD.currentTime/s.dur*W,0,2*devicePixelRatio,H)}}
+addEventListener("resize",()=>SD.forEach(wave));
+function play(s,a,b){const old=PS;PSTOP=b??null;const go=()=>{AUD.currentTime=a;AUD.play().catch(()=>{});tick()};if(PS!==s){PS=s;AUD.src=s.url;AUD.onloadedmetadata=go;if(old&&SD.includes(old))wave(old)}else go()}
+let TK=0;function tick(){const k=++TK,f=()=>{if(k!==TK||!PS||!SD.includes(PS))return;if(PSTOP!==null&&AUD.currentTime>=PSTOP)AUD.pause();wave(PS);if(!AUD.paused)requestAnimationFrame(f)};requestAnimationFrame(f)}
+/* ---------- salvataggio ---------- */
+const clean=s=>String(s||"").replace(/[\\/:*?"<>|]/g," ").replace(/\s+/g," ").trim().replace(/[. ]+$/,"");
+const cutS=(s,n)=>s.length>n?s.slice(0,n).trim():s;
+const people=s=>String(s||"").split(";").map(x=>x.replace(/\([^)]*\)/g,"").trim()).filter(Boolean);
+const shortArtist=a=>{const p=String(a||"").split(/\s+[–-]\s+|,\s*/)[0].trim();const w=p.split(/\s+/);return w.length>1?w[w.length-1]:p};
+$("#save").onclick=async()=>{
+  const use=SD.flatMap(s=>[...Array(s.n)].map((_,i)=>s.from+i));if(new Set(use).size<use.length)return say("Lo stesso brano è in due registrazioni: controlla «Brani dal… al…».","bad");
+  let root;try{root=await showDirectoryPicker({id:"archivio",mode:"readwrite"})}catch(e){return}
+  AUD.pause();busy(true);
+  try{
+    const code=R[0],disc=(code.match(/_(\d\d)$/)||[])[1];let out=null;
+    const isC=n=>n===code||n.startsWith(code+" ");
+    if(isC(root.name))out=root;else for await(const [n,h] of root.entries())if(h.kind==="directory"&&isC(n)){out=h;break}
+    const old={};if(out)for await(const [n,h] of out.entries())if(h.kind==="file"&&/\.flac$/i.test(n))old[parseInt(n)]=n;
+    const cl=use.filter(i=>old[i+1]);
+    if(cl.length&&!confirm(`Nella cartella di questo disco ci sono già ${cl.length} di questi brani. Li sostituisco?`)){busy(false);return say("Non ho salvato niente.")}
+    if(!out)out=await root.getDirectoryHandle(cutS(clean([code,shortArtist(R[7]),R[6]].filter(Boolean).join(" – ")),120),{create:true});
+    const pk=Math.max(...SD.map(s=>s.peak)),gain=$("#norm").checked&&pk<.89?Math.min(8,.89/pk):1,pic=COV?Uint8Array.from(atob(COV),c=>c.charCodeAt(0)):null;let k=0;
+    for(const s of SD)for(let i=0;i<s.n;i++){
+      const no=s.from+i,t=TR[no],perf=people(t[7]);say(`Salvo ${++k} di ${use.length}: ${t[1]}`);
+      const raw=await ask(s.w,{a:s.t[i],b:realEnd(s,s.t[i],s.t[i+1]),gain});
+      const tags=[["TITLE",t[1]],["ALBUM",R[6]+(disc&&!/disco|cd\s*\d/i.test(R[6])?` (disco ${+disc})`:"")],["ALBUMARTIST",R[7]],["ARTIST",perf.length?perf.join(", "):R[7]],["TRACKNUMBER",String(no+1)],["TRACKTOTAL",String(TR.length)],["DATE",R[10]],["GENRE",R[5]],["LABEL",R[11]],["CATALOGNUMBER",R[12]],["COMPOSER",t[5]],["LYRICIST",t[6]],["COMMENT",`Catalogo ${code} · da ${R[16]}`+(t[2]?` · ${t[2]}`:"")],["DISCNUMBER",disc?String(+disc):""]].filter(x=>x[1]&&String(x[1]).trim());
+      const name=cutS(clean(`${String(no+1).padStart(2,"0")} ${t[1]}`),110)+".flac";
+      const w=await (await out.getFileHandle(name,{create:true})).createWritable();await w.write(retag(raw,tags,pic));await w.close();
+      if(old[no+1]&&old[no+1]!==name)await out.removeEntry(old[no+1]);
+    }
+    const left=TR.length-new Set([...use,...Object.keys(old).map(x=>x-1)]).size;
+    say(`Fatto ✓ ${use.length} brani salvati nella cartella «${out.name}».${left>0?` Mancano ancora ${left} brani di questo disco.`:""}`,"ok");
+  }catch(e){say("Non sono riuscito a salvare: "+e.message+". La registrazione originale è intatta.","bad")}
+  busy(false)};
+/* ---------- scrittura dei dati dentro il FLAC ---------- */
+function retag(buf,tags,pic){
+  if(buf[0]!==0x66||buf[1]!==0x4C||buf[2]!==0x61||buf[3]!==0x43)throw new Error("Un file non è un FLAC valido.");
+  let p=4;const keep=[];let last=false;
+  while(!last){
+    const h=buf[p];last=!!(h&0x80);const type=h&0x7F;
+    const len=(buf[p+1]<<16)|(buf[p+2]<<8)|buf[p+3];
+    if(type!==4&&type!==6&&type!==1)keep.push({type,data:buf.subarray(p+4,p+4+len)});
+    p+=4+len;
+  }
+  const audio=buf.subarray(p);
+  const enc=new TextEncoder();
+  // VORBIS_COMMENT
+  const vendor=enc.encode("I miei dischi");
+  const items=tags.map(([k,v])=>enc.encode(`${k}=${v}`));
+  const vc=new Uint8Array(4+vendor.length+4+items.reduce((s,x)=>s+4+x.length,0));
+  const dv=new DataView(vc.buffer);let q=0;
+  dv.setUint32(q,vendor.length,true);q+=4;vc.set(vendor,q);q+=vendor.length;
+  dv.setUint32(q,items.length,true);q+=4;
+  for(const x of items){dv.setUint32(q,x.length,true);q+=4;vc.set(x,q);q+=x.length}
+  const blocks=[...keep.filter(b=>b.type===0),{type:4,data:vc},...keep.filter(b=>b.type!==0)];
+  // PICTURE
+  if(pic){
+    const mime=enc.encode("image/jpeg"),desc=enc.encode("");
+    const pb=new Uint8Array(32+mime.length+desc.length+pic.length);const pv=new DataView(pb.buffer);let o=0;
+    pv.setUint32(o,3);o+=4;pv.setUint32(o,mime.length);o+=4;pb.set(mime,o);o+=mime.length;
+    pv.setUint32(o,desc.length);o+=4;pb.set(desc,o);o+=desc.length;
+    pv.setUint32(o,0);o+=4;pv.setUint32(o,0);o+=4;pv.setUint32(o,24);o+=4;pv.setUint32(o,0);o+=4;
+    pv.setUint32(o,pic.length);o+=4;pb.set(pic,o);
+    blocks.push({type:6,data:pb});
+  }
+  blocks.push({type:1,data:new Uint8Array(4096)});
+  const size=4+blocks.reduce((s,b)=>s+4+b.data.length,0)+audio.length;
+  const out=new Uint8Array(size);out.set([0x66,0x4C,0x61,0x43]);let w=4;
+  blocks.forEach((b,i)=>{
+    const L=b.data.length;
+    out[w]=(i===blocks.length-1?0x80:0)|b.type;out[w+1]=(L>>16)&255;out[w+2]=(L>>8)&255;out[w+3]=L&255;
+    out.set(b.data,w+4);w+=4+L;
+  });
+  out.set(audio,w);
+  return out;
+}
+
+</script>
+</body>
+</html>
