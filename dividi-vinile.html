@@ -187,6 +187,9 @@ function prep(s){ // s: risultato della lettura; prepara livelli morbidi, inizio
   const thr=Math.min(Math.max(G+6,M-35),M-10);s.thr=thr;s.G=G;
   const on=(i,d)=>{let k=0;for(let j=0;j<30;j++)if((L[i+j*d]??-99)>thr)k++;return k>=20};
   let a=0;while(a<n-30&&!(L[a]>thr&&on(a,1)))a++;if(a>=n-30)a=0;let b=n-1;while(b>a&&!(L[b]>thr&&on(b,-1)))b--;if(b<=a)b=n-1;
+  /* puntina e solco vuoto prima della musica: cerco nei primi 45 s un salto netto da fruscio a suono continuo */
+  const pc=(i,j,f)=>{const v=[...L.subarray(i,j)].sort((x,y)=>x-y);return v[Math.floor(v.length*f)]};
+  for(let i=a+50;i<Math.min(n-100,900);i++){const u=pc(i-50,i,.5);if(u<M-14&&L[i]>u+8&&pc(i,i+40,.5)>u+9&&pc(i,i+80,.15)>u+5&&pc(i,i+80,.15)>pc(i-50,i,.75)+2){a=i;break}}
   s.a=Math.max(0,a*Q-.5);s.b=Math.min(s.dur,b*Q+2);
   const C=[];for(let i=a+100;i<b-100;i++){let ok=true;for(let j=1;j<=70&&ok;j++)if(A[i-j]<A[i]||A[i+j]<=A[i])ok=false;if(!ok)continue;
     let k=i;while(k<i+160&&k<b&&!(L[k]>thr&&L[k+1]>thr))k++;if(k>=i+160)k=i;C.push({t:Math.max(i*Q,k*Q-.3),c:Math.max(0,A[i]-G)})}
